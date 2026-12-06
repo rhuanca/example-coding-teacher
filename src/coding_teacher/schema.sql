@@ -53,7 +53,7 @@ CREATE TABLE feedback (
     exercise_id    INTEGER NOT NULL REFERENCES exercises (id),
     review_id      INTEGER REFERENCES reviews (id),
     round          INTEGER NOT NULL,
-    message_to_kid TEXT NOT NULL,
+    message_to_kid TEXT NOT NULL,  -- JSON list: one text per requested change
     parent_action  TEXT NOT NULL CHECK (parent_action IN ('approved', 'edited', 'own_text')),
     sent_at        TEXT NOT NULL DEFAULT (datetime('now')),
     seen_by_kid_at TEXT

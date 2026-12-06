@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Today{% endblock %}
+{% block heading %}Today{% endblock %}
+{% block content %}
+{% if not exercises %}
+  <p class="card">There are no exercises right now. {{ parent_name }} will add new ones.</p>
+{% endif %}
+{% for e in exercises %}
+  {% if e.status == Status.ASSIGNED %}
+    {% set text = "New exercise. Read the task and send your code." %}
+    {% set action = "Start" %}
+  {% elif e.status == Status.FEEDBACK_SENT and is_final(e.status, e.round) %}
+    {% set text = "You have a message from " ~ parent_name ~ ". Make the changes and send your final code." %}
+    {% set action = "Read " ~ parent_name ~ "'s message" %}
+  {% elif e.status == Status.FEEDBACK_SENT %}
+    {% set text = "You have a message from " ~ parent_name ~ ". Make the changes and send your code again." %}
+    {% set action = "Read " ~ parent_name ~ "'s message" %}
+  {% elif e.status == Status.DONE %}
+    {% set text = "Finished. Well done." %}
+    {% set action = "Look again" %}
+  {% else %}
+    {% set text = parent_name ~ " is looking at your code. You do not need to do anything now." %}
+    {% set action = "See my code" %}
+  {% endif %}
+  <section class="card exercise-card">
+    <h2>{{ e.title }}</h2>
+    <p class="status">{{ text }}</p>
+    <a class="button {% if e.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}primary{% endif %}"
+       href="/kid/exercise/{{ e.id }}" aria-label="{{ action }}: {{ e.title }}">{{ action }}</a>
+  </section>
+{% endfor %}
+{% endblock %}

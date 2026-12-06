@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block heading %}Log in{% endblock %}
+{% block content %}
+<form method="post" action="/login" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="username">Name</label>
+  <input id="username" name="username" autocomplete="username" autocapitalize="none" required>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit" class="primary">Log in</button>
+</form>
+{% endblock %}

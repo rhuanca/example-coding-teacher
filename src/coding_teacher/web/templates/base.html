@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block head %}{% endblock %}
+  <title>{% if flash and flash.kind == "problem" %}{{ flash.text }} – {% endif %}{% block title %}Coding practice{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body class="{{ role or 'guest' }}">
+  <header class="top">
+    <nav aria-label="Main">
+    {% if role == "kid" %}
+      <a class="home" href="/kid">Today</a>
+      <a id="badge" class="badge" href="/kid" aria-live="polite"></a>
+    {% elif role == "parent" %}
+      <a class="home" href="/parent">Exercises</a>
+    {% else %}
+      <span class="home">Coding practice</span>
+    {% endif %}
+    </nav>
+    {% if role %}
+      <form method="post" action="/logout" class="logout">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit" class="quiet">Log out</button>
+      </form>
+    {% endif %}
+  </header>
+  <main>
+    <h1>{% block heading %}{% endblock %}</h1>
+    {# The notice sits under the title, so the title never moves. #}
+    {% if flash %}
+      <p class="notice{% if flash.kind == 'problem' %} problem{% endif %}"
+         {% if flash.kind == "problem" %}role="alert"{% endif %}>{{ flash.text }}</p>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block head %}{% if reviewing %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% block title %}{% if needs_you %}({{ needs_you|length }}) {% endif %}Exercises{% endblock %}
+{% block heading %}Exercises{% endblock %}
+
+{% macro step(e) -%}
+  {{ labels[e.status] }}{% if e.round and e.round <= MAX_ROUNDS %} · round {{ e.round }} of {{ MAX_ROUNDS }}{% endif %}
+{%- endmacro %}
+
+{% block content %}
+<section class="card">
+  <h2>Needs you</h2>
+  {% if needs_you %}
+    <ul class="plain">
+    {% for e in needs_you %}
+      <li><a href="/parent/exercise/{{ e.id }}">{{ e.title }}</a> — {{ step(e) }}</li>
+    {% endfor %}
+    </ul>
+  {% else %}
+    <p>Nothing needs you now.</p>
+  {% endif %}
+  {% if reviewing %}<p class="small">The AI is reviewing. This page checks again every 30 seconds.</p>{% endif %}
+  <p class="small">AI reviews today: {{ calls_today }} of {{ cap }}.</p>
+</section>
+
+<section class="card">
+  <h2>Add an exercise</h2>
+  <form method="post" action="/parent/exercises">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label for="title">Title</label>
+    <input id="title" name="title" required>
+    <label for="body">Task, as the kid will read it</label>
+    <textarea id="body" name="body" rows="8" required></textarea>
+    <button type="submit" class="primary" data-sending="Adding…">Add exercise</button>
+  </form>
+</section>
+
+<section class="card">
+  {% if exercises %}
+  <table>
+    <caption><h2>All exercises</h2><span class="small">Newest first</span></caption>
+    <thead><tr><th scope="col">Exercise</th><th scope="col">Assigned</th><th scope="col">Step</th></tr></thead>
+    <tbody>
+    {% for e in exercises %}
+      <tr>
+        <td><a href="/parent/exercise/{{ e.id }}">{{ e.title }}</a></td>
+        <td>{{ e.assigned_on }}</td>
+        <td>{{ step(e) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <h2>All exercises</h2>
+    <p>No exercises yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -7,7 +7,14 @@ authors = [
     { name = "Renan Huanca", email = "renan.huanca@coderoad.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "anthropic>=2.17.0",
+    "fastapi>=0.165.2",
+    "itsdangerous>=2.2.0",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.34",
+    "uvicorn>=0.55.0",
+]
 
 [project.scripts]
 teacher = "coding_teacher.cli:main"

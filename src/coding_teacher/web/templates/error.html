@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}This page cannot open{% endblock %}
+{% block heading %}This page cannot open{% endblock %}
+{% block content %}
+<p class="card">{{ message }}</p>
+{% if role == "kid" %}
+  <p><a class="button" href="/kid">Go to Today</a></p>
+{% elif role == "parent" %}
+  <p><a class="button" href="/parent">Go to Exercises</a></p>
+{% else %}
+  <p><a class="button" href="/login">Go to Log in</a></p>
+{% endif %}
+{% endblock %}

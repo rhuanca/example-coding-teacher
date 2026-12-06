@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ exercise.title }}{% endblock %}
+{% block heading %}{{ exercise.title }}{% endblock %}
+
+{% macro numbered(code) -%}
+<pre class="code">{% for line in code.splitlines() %}<span class="ln">{{ "%3d"|format(loop.index) }}</span> {{ line }}
+{% endfor %}</pre>
+{%- endmacro %}
+
+{% macro changes_list(f) -%}
+  {% for change in f.changes %}
+    <div class="change">
+      <p class="change-number">Change {{ loop.index }} of {{ f.changes|length }}</p>
+      <p>{{ change }}</p>
+    </div>
+  {% endfor %}
+{%- endmacro %}
+
+{% block content %}
+{# The order is the same in every step: status (when finished), task, message, action, back. #}
+
+{% if exercise.status == Status.DONE %}
+  <p class="card status">This exercise is finished. Well done.</p>
+{% endif %}
+
+<section class="card">
+  <h2>Your task</h2>
+  <div class="task">{{ exercise.body_md }}</div>
+</section>
+
+{% if exercise.status == Status.FEEDBACK_SENT and latest %}
+<section class="card message">
+  <h2>Message from {{ parent_name }}</h2>
+  {{ changes_list(latest) }}
+</section>
+{% endif %}
+
+{% if exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+<section class="card">
+  {% if exercise.status == Status.ASSIGNED %}
+    <h2>Send your code</h2>
+    <p>You will send your code up to 3 times. After the first 2 times, {{ parent_name }} sends you changes.</p>
+  {% else %}
+    <h2>The code you sent</h2>
+    <p class="small">The line numbers help you find the lines in the message.</p>
+    {{ numbered(last_code) }}
+    {% if final %}
+      <h2>Send your final code</h2>
+      <p>Make the changes above. Then send your code. After this, the exercise is finished. {{ parent_name }} will not send more changes.</p>
+    {% else %}
+      <h2>Send your new code</h2>
+      <p>Make the changes above. Then send your code again.</p>
+    {% endif %}
+  {% endif %}
+  <form method="post" action="/kid/exercise/{{ exercise.id }}/submit" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label for="code">Paste your code here</label>
+    <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
+    <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
+              aria-describedby="code-hint">{{ code }}</textarea>
+    <label for="file">Or choose your .py file</label>
+    <p class="small" id="file-hint">If you choose a file, {{ parent_name }} gets the file. The box is not sent.</p>
+    <input id="file" name="file" type="file" accept=".py,text/x-python" aria-describedby="file-hint">
+    {% if problem %}<p class="notice problem" role="alert">{{ problem }}</p>{% endif %}
+    <button type="submit" class="primary" data-sending="Sending…">{% if final %}Send my final code{% else %}Send my code{% endif %}</button>
+  </form>
+</section>
+{% elif exercise.status != Status.DONE %}
+  <p class="card status">{{ parent_name }} is looking at your code. You do not need to do anything now.</p>
+  {% if last_code %}
+  <details class="card">
+    <summary>The code you sent</summary>
+    {{ numbered(last_code) }}
+  </details>
+  {% endif %}
+{% endif %}
+
+{% if exercise.status == Status.DONE and (earlier or latest) %}
+<details class="card">
+  <summary>{{ parent_name }}'s messages (you already did these)</summary>
+  {% for f in earlier %}{{ changes_list(f) }}{% endfor %}
+  {% if latest %}{{ changes_list(latest) }}{% endif %}
+</details>
+{% elif earlier %}
+<details class="card">
+  <summary>{{ parent_name }}'s first message (you already did this)</summary>
+  {% for f in earlier %}{{ changes_list(f) }}{% endfor %}
+</details>
+{% endif %}
+
+<p><a class="button" href="/kid">Back to Today</a></p>
+{% endblock %}

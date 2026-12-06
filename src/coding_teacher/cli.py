@@ -1,4 +1,4 @@
-"""Command line: `teacher init-db` and `teacher add-user`.
+"""Command line: `teacher init-db`, `teacher add-user` and `teacher serve`.
 
 There is no signup page; users exist only if they are added here.
 """
@@ -26,7 +26,13 @@ def main(argv: list[str] | None = None) -> int:
     add = sub.add_parser("add-user", help="add the parent or the kid")
     add.add_argument("username")
     add.add_argument("--role", choices=["parent", "kid"], required=True)
+    serve = sub.add_parser("serve", help="run the web app")
+    serve.add_argument("--host", default="127.0.0.1", help="default: only this machine")
+    serve.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        return _serve(args)
 
     if args.command == "add-user":
         if not os.path.exists(args.db):
@@ -60,4 +66,34 @@ def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
         print(f"User {args.username!r} already exists.", file=sys.stderr)
         return 1
     print(f"Added {args.role} {args.username!r}.")
+    return 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    """Run the app in one process (one worker: reviews run as tasks in it)."""
+    import dataclasses
+
+    import uvicorn
+
+    from coding_teacher.config import Config, ConfigError
+    from coding_teacher.reviewer import make_review_fn
+    from coding_teacher.web.app import create_app
+
+    if not os.path.exists(args.db):
+        print(f"No database at {args.db}. Run `teacher init-db` first.", file=sys.stderr)
+        return 1
+    try:
+        config = dataclasses.replace(Config.from_env(), db_path=args.db)
+    except ConfigError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("ANTHROPIC_API_KEY must be set: reviews need it.", file=sys.stderr)
+        return 1
+    conn = db.connect(config.db_path)
+    db.init_db(conn)
+    review_fn = make_review_fn(config.review_model)
+    app = create_app(config, conn, review_fn)
+    uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True)
+    conn.close()
     return 0

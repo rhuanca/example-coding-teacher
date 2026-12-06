@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block head %}{% if exercise.status == Status.REVIEWING %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% block title %}{{ exercise.title }}{% endblock %}
+{% block heading %}{{ exercise.title }}{% endblock %}
+{% block content %}
+<p class="small">{{ labels[exercise.status] }}{% if exercise.round and exercise.round <= MAX_ROUNDS %} · round {{ exercise.round }} of {{ MAX_ROUNDS }}{% endif %}</p>
+
+<details class="card">
+  <summary>Task</summary>
+  <div class="task">{{ exercise.body_md }}</div>
+</details>
+
+{% for s in submissions|reverse %}
+<details class="card" {% if loop.first %}open{% endif %}>
+  <summary>
+    {% if s.round > MAX_ROUNDS %}Final code{% else %}Code, round {{ s.round }} of {{ MAX_ROUNDS }}{% endif %}
+    {% if s.filename %}({{ s.filename }}){% endif %} · {{ s.created_at|when }}
+  </summary>
+  <pre class="code">{% for line in s.code.splitlines() %}<span class="ln">{{ "%3d"|format(loop.index) }}</span> {{ line }}
+{% endfor %}</pre>
+</details>
+{% endfor %}
+
+{% if exercise.status == Status.REVIEWING %}
+  <p class="card status">The AI is reviewing the code. This page checks again every 30 seconds.</p>
+{% endif %}
+
+{% if exercise.status == Status.REVIEW_FAILED and review %}
+  <section class="card">
+    <h2>The review did not work</h2>
+    <p>{{ review.error }}</p>
+  </section>
+{% endif %}
+
+{% if exercise.status == Status.AWAITING_PARENT and review and review.status == "ready" %}
+<section class="card">
+  <h2>AI review</h2>
+  <p>{{ review.parent_summary }}</p>
+  <p class="small">The kid sees only the "What the kid reads" boxes, under "Message from {{ parent_name }}",
+     numbered "Change 1 of 2". Everything else here is only for you. Leave a box empty to drop that change.</p>
+  <form method="post" action="/parent/exercise/{{ exercise.id }}/send">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {% for s in review.suggestions %}
+      <div class="suggestion">
+        <h3>Change {{ loop.index }} · {{ s.category }} · {{ s.line_hint }}</h3>
+        <p class="small">Why (only you see this): {{ s.why_for_parent }}</p>
+        <label for="change{{ loop.index }}">What the kid reads</label>
+        <textarea id="change{{ loop.index }}" name="change" rows="4">{{ s.draft_for_kid }}</textarea>
+      </div>
+    {% endfor %}
+    {% if exercise.round >= MAX_ROUNDS %}
+      <p class="notice">This is the last message. The kid's next code finishes the exercise. It will not be reviewed.</p>
+    {% endif %}
+    <button type="submit" class="primary" data-sending="Sending…">Send to the kid (round {{ exercise.round }} of {{ MAX_ROUNDS }})</button>
+  </form>
+</section>
+{% endif %}
+
+{% if exercise.status in (Status.AWAITING_PARENT, Status.REVIEW_FAILED, Status.FEEDBACK_SENT) %}
+<section class="card actions">
+  <h2>Other choices</h2>
+  {% if exercise.status in (Status.AWAITING_PARENT, Status.REVIEW_FAILED) %}
+    {% if calls_today < cap %}
+    <form method="post" action="/parent/exercise/{{ exercise.id }}/review-again">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit" data-sending="Starting…">{% if exercise.status == Status.REVIEW_FAILED %}Try the review again{% else %}Ask the AI again{% endif %}</button>
+      <p class="small">Uses one AI review ({{ calls_today }} of {{ cap }} used today).
+        {% if exercise.status == Status.AWAITING_PARENT %}New suggestions replace the boxes above, including your edits.{% endif %}</p>
+    </form>
+    {% else %}
+    <p>No AI reviews left today ({{ cap }} of {{ cap }}). You can still mark it done{% if exercise.status == Status.AWAITING_PARENT %} or send your own words above{% endif %}.</p>
+    {% endif %}
+  {% endif %}
+  <details>
+    <summary>Mark as done…</summary>
+    <form method="post" action="/parent/exercise/{{ exercise.id }}/done">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <p class="small">The kid sees "Finished. Well done." and cannot send more code. This cannot be undone.</p>
+      <button type="submit">Yes, mark as done</button>
+    </form>
+  </details>
+</section>
+{% endif %}
+
+{% if feedback %}
+<section class="card">
+  <h2>Messages sent</h2>
+  {% for f in feedback %}
+    <p class="small">Round {{ f.round }} of {{ MAX_ROUNDS }} · {{ f.sent_at|when }} · {% if f.seen %}seen{% else %}not seen yet{% endif %}</p>
+    <ul>{% for c in f.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+  {% endfor %}
+</section>
+{% endif %}
+
+<p><a class="button" href="/parent">Back to exercises</a></p>
+{% endblock %}

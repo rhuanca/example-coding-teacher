@@ -1,0 +1,102 @@
+/* Calm and predictable: soft colours, large text, no animation, no red. */
+:root {
+  --bg: #f7f5f0;
+  --card: #ffffff;
+  --text: #2b2b2b;
+  --muted: #5f6368;
+  --line: #dcd8cf;   /* card borders and rules: decoration only */
+  --field: #8a8579;  /* edges of things you type in or press: 3:1 or more */
+  --accent: #2f6f8f;
+  --accent-text: #ffffff;
+  --soft: #e8f1f5;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 1.2rem;
+  line-height: 1.6;
+}
+
+main { max-width: 46rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; }
+
+.top {
+  display: flex; align-items: center; gap: 1rem;
+  max-width: 46rem; margin: 0 auto; padding: 1rem 1.25rem 0;
+}
+.top .home { font-weight: 600; color: var(--accent); text-decoration: none; font-size: 1.3rem; }
+.top nav { display: flex; align-items: center; gap: 1rem; }
+.top .logout { margin-left: auto; }
+
+.badge:empty { display: none; }
+.badge:not(:empty) {
+  background: var(--soft); color: var(--accent);
+  border-radius: 1rem; padding: 0.15rem 0.8rem; font-weight: 600;
+}
+
+h1 { font-size: 1.8rem; margin: 1rem 0; }
+h2 { font-size: 1.3rem; margin: 0 0 0.5rem; }
+h3 { font-size: 1.15rem; margin: 0.75rem 0 0.25rem; }
+summary { cursor: pointer; font-weight: 600; }
+caption { text-align: left; margin-bottom: 0.5rem; }
+caption h2 { display: inline; margin-right: 0.75rem; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  margin: 0 0 1.25rem;
+}
+
+.notice {
+  background: var(--soft); border-radius: 0.75rem; padding: 1rem 1.25rem; margin: 0 0 1.25rem;
+}
+/* A problem looks different without relying on colour (and without red). */
+.notice.problem { background: #fff8e6; border-left: 6px solid var(--text); font-weight: 600; }
+
+.status { font-size: 1.25rem; }
+.small { font-size: 1rem; color: var(--muted); }
+
+.task { white-space: pre-wrap; }
+
+.message .change { border-left: 4px solid var(--accent); padding-left: 1rem; margin: 0 0 1rem; }
+.change-number { font-weight: 600; margin: 0; color: var(--accent); }
+
+label { display: block; margin: 1rem 0 0.35rem; font-weight: 600; }
+input, textarea {
+  width: 100%; font: inherit; padding: 0.6rem;
+  border: 1px solid var(--field); border-radius: 0.5rem; background: #fff; color: var(--text);
+}
+input[type="file"] { padding: 0.4rem 0; border: none; }
+textarea#code, pre.code, textarea[name="code"] {
+  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 1.05rem;
+}
+
+button, .button {
+  display: inline-block; font: inherit; cursor: pointer; text-decoration: none;
+  padding: 0.65rem 1.4rem; margin-top: 1rem;
+  border-radius: 0.6rem; border: 1px solid var(--accent);
+  background: var(--card); color: var(--accent);
+}
+button.primary, .button.primary { background: var(--accent); color: var(--accent-text); }
+button:disabled { opacity: 0.7; cursor: default; }
+button.quiet { border-color: var(--field); color: var(--muted); padding: 0.3rem 0.9rem; margin: 0; font-size: 1rem; }
+button:focus-visible, .button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
+
+pre.code { overflow-x: auto; background: #fbfaf7; padding: 0.75rem; border-radius: 0.5rem; font-size: 0.95rem; }
+pre.code .ln { color: var(--muted); user-select: none; }
+
+table { width: 100%; border-collapse: collapse; font-size: 1rem; }
+th, td { text-align: left; padding: 0.4rem 0.3rem; border-bottom: 1px solid var(--line); }
+ul.plain { list-style: none; padding: 0; }
+.suggestion { border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.actions form { margin-bottom: 0.5rem; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
