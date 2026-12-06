@@ -1,0 +1,17 @@
+[project]
+name = "coding-teacher"
+version = "0.1.0"
+description = "Parent-approved AI code review for a kid learning Python"
+readme = "README.md"
+authors = [
+    { name = "Renan Huanca", email = "renan.huanca@coderoad.com" }
+]
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+teacher = "coding_teacher.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

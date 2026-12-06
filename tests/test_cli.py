@@ -1,0 +1,87 @@
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from coding_teacher import cli, db
+from coding_teacher.passwords import verify_password
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "t.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def user(self, username):
+        with contextlib.closing(db.connect(self.path)) as conn:
+            return db.get_user(conn, username)
+
+    def run_cli(self, *args, passwords=()):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch("getpass.getpass", side_effect=list(passwords)),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = cli.main(["--db", self.path, *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_init_db(self):
+        code, out, _ = self.run_cli("init-db")
+        self.assertEqual(code, 0)
+        self.assertIn("Database ready", out)
+
+    def test_add_user_needs_existing_database(self):
+        code, _, err = self.run_cli("add-user", "kid", "--role", "kid")
+        self.assertEqual(code, 1)
+        self.assertIn("init-db", err)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_blank_username_rejected(self):
+        self.run_cli("init-db")
+        code, _, err = self.run_cli("add-user", "  ", "--role", "kid")
+        self.assertEqual(code, 1)
+        self.assertIn("empty", err)
+
+    def test_add_user_stores_hashed_password(self):
+        self.run_cli("init-db")
+        code, _, _ = self.run_cli(
+            "add-user", "kid", "--role", "kid", passwords=["dummy-pass", "dummy-pass"]
+        )
+        self.assertEqual(code, 0)
+        user = self.user("kid")
+        self.assertEqual(user.role, "kid")
+        self.assertTrue(verify_password("dummy-pass", user.password_hash))
+
+    def test_mismatched_passwords_add_nothing(self):
+        self.run_cli("init-db")
+        code, _, err = self.run_cli(
+            "add-user", "kid", "--role", "kid", passwords=["dummy-pass", "other-pass"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("do not match", err)
+        self.assertIsNone(self.user("kid"))
+
+    def test_short_password_rejected(self):
+        self.run_cli("init-db")
+        code, _, err = self.run_cli("add-user", "kid", "--role", "kid", passwords=["short"])
+        self.assertEqual(code, 1)
+        self.assertIn("at least", err)
+
+    def test_duplicate_user_reported(self):
+        self.run_cli("init-db")
+        self.run_cli("add-user", "dad", "--role", "parent", passwords=["dummy-pass"] * 2)
+        code, _, err = self.run_cli(
+            "add-user", "dad", "--role", "parent", passwords=["dummy-pass"] * 2
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("already exists", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

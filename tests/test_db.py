@@ -1,0 +1,94 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+
+from coding_teacher import db
+
+
+class InitDbTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+
+    def test_creates_all_tables(self):
+        db.init_db(self.conn)
+        names = {
+            r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        self.assertEqual(
+            names, {"users", "exercises", "submissions", "reviews", "feedback", "llm_calls"}
+        )
+
+    def test_is_safe_to_run_twice(self):
+        db.init_db(self.conn)
+        db.init_db(self.conn)
+        self.assertEqual(
+            self.conn.execute("PRAGMA user_version").fetchone()[0], db.SCHEMA_VERSION
+        )
+
+    def test_round_is_unique_per_exercise(self):
+        db.init_db(self.conn)
+        self.conn.execute(
+            "INSERT INTO exercises (id, title, body_md, source) VALUES (1, 't', 'b', 'pasted')"
+        )
+        self.conn.execute("INSERT INTO submissions (exercise_id, round, code) VALUES (1, 1, 'a')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO submissions (exercise_id, round, code) VALUES (1, 1, 'b')"
+            )
+
+    def test_refuses_unknown_version(self):
+        self.conn.execute("PRAGMA user_version = 99")
+        with self.assertRaises(RuntimeError):
+            db.init_db(self.conn)
+
+    def test_foreign_keys_are_enforced(self):
+        db.init_db(self.conn)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO submissions (exercise_id, round, code) VALUES (999, 1, 'x')"
+            )
+
+    def test_exercise_status_is_checked(self):
+        db.init_db(self.conn)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO exercises (title, body_md, source, status) "
+                "VALUES ('t', 'b', 'pasted', 'bogus')"
+            )
+
+    def test_file_database_uses_wal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = db.connect(os.path.join(tmp, "t.db"))
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+            conn.close()
+        self.assertEqual(mode, "wal")
+
+
+class UsersTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        db.init_db(self.conn)
+
+    def test_add_and_get(self):
+        db.add_user(self.conn, "dad", "parent", "hash")
+        user = db.get_user(self.conn, "dad")
+        self.assertEqual((user.username, user.role, user.password_hash), ("dad", "parent", "hash"))
+
+    def test_missing_user_is_none(self):
+        self.assertIsNone(db.get_user(self.conn, "nobody"))
+
+    def test_duplicate_username_rejected(self):
+        db.add_user(self.conn, "kid", "kid", "h")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.add_user(self.conn, "kid", "kid", "h")
+
+    def test_unknown_role_rejected(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.add_user(self.conn, "x", "admin", "h")
+
+
+if __name__ == "__main__":
+    unittest.main()
