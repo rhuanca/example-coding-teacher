@@ -8,8 +8,9 @@ import json
 import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
+from importlib.resources import files
 
-from coding_teacher import core
+from coding_teacher import core, curriculum
 from coding_teacher.core import Event, Status
 from coding_teacher.generator import Generated
 from coding_teacher.reviewer import AIFailed, Review, ReviewFailed
@@ -93,6 +94,11 @@ class Submission:
 
 
 # ---------- reading ----------
+
+
+def load_ladder() -> curriculum.Ladder:
+    """The ladder in the package's curriculum.toml. Raises curriculum.LadderError."""
+    return curriculum.parse_ladder(files("coding_teacher").joinpath("curriculum.toml").read_text())
 
 
 def get_exercise(conn: sqlite3.Connection, exercise_id: int) -> Exercise:

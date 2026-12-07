@@ -1,5 +1,5 @@
 """Command line: `teacher init-db`, `add-user`, `set-password`, `serve`,
-`backup` and `telegram-chat-id`.
+`backup`, `check-curriculum` and `telegram-chat-id`.
 
 There is no signup page; users exist only if they are added here.
 """
@@ -38,8 +38,11 @@ def main(argv: list[str] | None = None) -> int:
     backup = sub.add_parser("backup", help="copy the database into a folder, keep the newest")
     backup.add_argument("--dir", required=True, type=Path, help="folder for the copies")
     backup.add_argument("--keep", type=int, default=14, help="copies to keep (default 14)")
+    sub.add_parser("check-curriculum", help="check curriculum.toml and show the levels")
     args = parser.parse_args(argv)
 
+    if args.command == "check-curriculum":
+        return _check_curriculum()
     if args.command == "serve":
         return _serve(args)
     if args.command == "telegram-chat-id":
@@ -106,13 +109,28 @@ def _ask_password() -> str | None:
     return password
 
 
+def _check_curriculum() -> int:
+    from coding_teacher import curriculum, service
+
+    try:
+        ladder = service.load_ladder()
+    except curriculum.LadderError as e:
+        print(f"curriculum.toml: {e}", file=sys.stderr)
+        return 1
+    for level in ladder.levels:
+        print(f"{level.id} {level.title}: {', '.join(s.title for s in level.skills)}")
+    print(f"OK: {len(ladder.levels)} levels, {len(ladder.skills)} skills"
+          f"{f', theme {ladder.theme!r}' if ladder.theme else ', no theme'}.")
+    return 0
+
+
 def _serve(args: argparse.Namespace) -> int:
     """Run the app in one process (one worker: reviews run as tasks in it)."""
     import dataclasses
 
     import uvicorn
 
-    from coding_teacher import service
+    from coding_teacher import curriculum, service
     from coding_teacher.bot import ParentBot
     from coding_teacher.config import Config, ConfigError
     from coding_teacher.generator import make_generate_fn
@@ -127,6 +145,11 @@ def _serve(args: argparse.Namespace) -> int:
         config = dataclasses.replace(Config.from_env(), db_path=args.db)
     except ConfigError as e:
         print(e, file=sys.stderr)
+        return 1
+    try:
+        service.load_ladder()
+    except curriculum.LadderError as e:
+        print(f"curriculum.toml: {e} (check with `teacher check-curriculum`)", file=sys.stderr)
         return 1
     if not os.environ.get("ANTHROPIC_API_KEY"):
         print("ANTHROPIC_API_KEY must be set: reviews need it.", file=sys.stderr)

@@ -1,0 +1,284 @@
+import unittest
+from datetime import date, timedelta
+
+from coding_teacher import curriculum as c
+from coding_teacher import service
+
+SMALL = """
+[kid]
+theme = "trains"
+
+[[level]]
+id = "A"
+title = "First"
+capstone = ""
+max_lines = 10
+
+  [[level.skill]]
+  id = "one"
+  title = "skill one"
+  can_do = "I can do one."
+  keywords = ["x"]
+  steps = ["predict", "make"]
+
+  [[level.skill]]
+  id = "two"
+  title = "skill two"
+  can_do = "I can do two."
+  keywords = ["if"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+[[level]]
+id = "B"
+title = "Second"
+capstone = "A game."
+max_lines = 30
+
+  [[level.skill]]
+  id = "three"
+  title = "skill three"
+  can_do = "I can do three."
+  keywords = []
+  steps = ["make"]
+"""
+
+DAY = date(2026, 12, 1)
+
+
+def day(n: int) -> date:
+    return DAY + timedelta(days=n)
+
+
+def mastered(skill_id: str, last_day: int) -> list[c.Done]:
+    """Two Makes solved on his own, the second on `last_day`."""
+    return [c.Done(skill_id, "make", day(last_day - 1), True),
+            c.Done(skill_id, "make", day(last_day), True)]
+
+
+def broken(text: str, old: str, new: str) -> str:
+    if old not in text:
+        raise AssertionError(f"test setup: {old!r} not in the ladder")
+    return text.replace(old, new, 1)
+
+
+class ShippedLadderTest(unittest.TestCase):
+    def test_the_file_in_the_package_is_valid(self):
+        ladder = service.load_ladder()
+        self.assertGreaterEqual(len(ladder.levels), 10)
+        self.assertEqual(ladder.levels[0].id, "L1")
+        for skill in ladder.skills:
+            self.assertTrue(skill.can_do.startswith("I can "), skill.id)
+
+    def test_functions_come_before_lists_and_menus(self):
+        order = [s.id for s in service.load_ladder().skills]
+        self.assertLess(order.index("def_basic"), order.index("list_change"))
+        self.assertLess(order.index("parameters"), order.index("menu_loop"))
+
+
+class ParseTest(unittest.TestCase):
+    def test_parses_levels_and_skills_in_order(self):
+        ladder = c.parse_ladder(SMALL)
+        self.assertEqual(ladder.theme, "trains")
+        self.assertEqual([lv.id for lv in ladder.levels], ["A", "B"])
+        self.assertEqual([s.id for s in ladder.skills], ["one", "two", "three"])
+        self.assertEqual(ladder.skill("two").steps, ("predict", "parsons", "fix", "modify", "make"))
+        self.assertEqual(ladder.skill("three").level_id, "B")
+        self.assertIsNone(ladder.skill("nope"))
+
+    def test_theme_is_optional(self):
+        self.assertEqual(c.parse_ladder(broken(SMALL, '[kid]\ntheme = "trains"\n', "")).theme, "")
+
+    def assertRefused(self, text: str, words: str):
+        with self.assertRaises(c.LadderError) as caught:
+            c.parse_ladder(text)
+        self.assertIn(words, str(caught.exception))
+
+    def test_refusals(self):
+        cases = [
+            ("not toml", "x = = 1", "not valid TOML"),
+            ("no levels", "[kid]\ntheme = ''\n", "no [[level]]"),
+            ("unknown top key", SMALL + "\n[extra]\n", "unknown key 'extra'"),
+            ("unknown level key", broken(SMALL, 'max_lines = 10', 'max_lines = 10\ncolour = 1'),
+             "level A: unknown key 'colour'"),
+            ("unknown skill key", broken(SMALL, 'keywords = ["x"]', 'keywords = ["x"]\nlevel = 1'),
+             "skill one: unknown key 'level'"),
+            ("same level twice", broken(SMALL, 'id = "B"', 'id = "A"'), "level A: the id is used twice"),
+            ("same skill twice", broken(SMALL, 'id = "three"', 'id = "one"'), "skill one is used twice"),
+            ("no title", broken(SMALL, 'title = "skill one"', 'title = ""'), "title is missing"),
+            ("no can_do", broken(SMALL, 'can_do = "I can do one."\n', ''), "can_do is missing"),
+            ("max_lines zero", broken(SMALL, 'max_lines = 10', 'max_lines = 0'), "max_lines"),
+            ("max_lines text", broken(SMALL, 'max_lines = 10', 'max_lines = "10"'), "max_lines"),
+            ("max_lines bool", broken(SMALL, 'max_lines = 10', 'max_lines = true'), "max_lines"),
+            ("unknown step", broken(SMALL, '["predict", "make"]', '["guess", "make"]'),
+             "unknown step 'guess'"),
+            ("steps out of order", broken(SMALL, '["predict", "make"]', '["make", "predict"]'),
+             "keep the order"),
+            ("step twice", broken(SMALL, '["predict", "make"]', '["predict", "predict", "make"]'),
+             "each once"),
+            ("no make", broken(SMALL, '["predict", "make"]', '["predict"]'), 'must be "make"'),
+            ("no steps", broken(SMALL, '["predict", "make"]', '[]'), "steps must be a list"),
+            ("keywords text", broken(SMALL, 'keywords = ["x"]', 'keywords = "x"'), "keywords"),
+            ("theme number", broken(SMALL, 'theme = "trains"', 'theme = 3'), "theme must be text"),
+        ]
+        for name, text, words in cases:
+            with self.subTest(name):
+                self.assertRefused(text, words)
+
+    def test_level_without_skills(self):
+        text = SMALL + '\n[[level]]\nid = "C"\ntitle = "Empty"\ncapstone = ""\nmax_lines = 5\n'
+        self.assertRefused(text, "level C: no [[level.skill]]")
+
+
+class StatesTest(unittest.TestCase):
+    def setUp(self):
+        self.ladder = c.parse_ladder(SMALL)
+
+    def states(self, done=(), known=(), skip=()):
+        return c.skill_states(self.ladder, list(done), set(known), set(skip))
+
+    def test_nothing_done(self):
+        states = self.states()
+        self.assertEqual({s.status for s in states.values()}, {c.Status.NOT_STARTED})
+
+    def test_known_needs_no_exercises(self):
+        self.assertIs(self.states(known=["one"])["one"].status, c.Status.KNOWN)
+
+    def test_steps_done_make_it_in_progress(self):
+        state = self.states([c.Done("two", "predict", day(0)), c.Done("two", "fix", day(1))])["two"]
+        self.assertIs(state.status, c.Status.IN_PROGRESS)
+        self.assertEqual(state.steps_done, {"predict", "fix"})
+
+    def test_can_do_after_two_makes_on_his_own_on_different_days(self):
+        state = self.states(mastered("one", 3))["one"]
+        self.assertIs(state.status, c.Status.CAN_DO)
+        self.assertEqual(state.can_do_on, day(3))
+
+    def test_two_makes_on_the_same_day_are_not_enough(self):
+        done = [c.Done("one", "make", day(0), True), c.Done("one", "make", day(0), True)]
+        self.assertIs(self.states(done)["one"].status, c.Status.IN_PROGRESS)
+
+    def test_makes_not_on_his_own_or_unanswered_do_not_count(self):
+        done = [c.Done("one", "make", day(0), True), c.Done("one", "make", day(1), False),
+                c.Done("one", "make", day(2), None)]
+        self.assertIs(self.states(done)["one"].status, c.Status.IN_PROGRESS)
+
+    def test_other_kinds_do_not_count_for_can_do(self):
+        done = [c.Done("two", "modify", day(0), True), c.Done("two", "modify", day(1), True)]
+        self.assertIs(self.states(done)["two"].status, c.Status.IN_PROGRESS)
+
+    def test_order_of_records_does_not_matter(self):
+        done = list(reversed(mastered("one", 3)))
+        self.assertEqual(self.states(done)["one"].can_do_on, day(3))
+
+    def test_removed_skills_are_ignored(self):
+        states = self.states([c.Done("gone", "make", day(0), True)])
+        self.assertNotIn("gone", states)
+
+    def test_skip_to_make_counts_the_earlier_steps_as_done(self):
+        state = self.states(skip=["two"])["two"]
+        self.assertIs(state.status, c.Status.IN_PROGRESS)
+        self.assertEqual(state.steps_done, {"predict", "parsons", "fix", "modify"})
+
+
+class NextStepTest(unittest.TestCase):
+    def setUp(self):
+        self.ladder = c.parse_ladder(SMALL)
+
+    def next(self, done=(), known=(), skip=(), today=DAY):
+        states = c.skill_states(self.ladder, list(done), set(known), set(skip))
+        return c.next_step(self.ladder, states, today)
+
+    def test_starts_at_the_first_step_of_the_first_skill(self):
+        self.assertEqual(self.next(), c.Step("one", "predict"))
+
+    def test_skips_known_skills(self):
+        self.assertEqual(self.next(known=["one"]), c.Step("two", "predict"))
+
+    def test_takes_the_first_missing_step(self):
+        done = [c.Done("two", "predict", day(0)), c.Done("two", "fix", day(0))]
+        self.assertEqual(self.next(done, known=["one"]), c.Step("two", "parsons"))
+
+    def test_more_makes_until_can_do(self):
+        done = [c.Done("one", "predict", day(0)), c.Done("one", "make", day(0), False)]
+        self.assertEqual(self.next(done), c.Step("one", "make"))
+
+    def test_skip_to_make(self):
+        self.assertEqual(self.next(known=["one"], skip=["two"]), c.Step("two", "make"))
+
+    def test_moves_on_after_can_do(self):
+        self.assertEqual(self.next(mastered("one", 1), today=day(2)), c.Step("two", "predict"))
+
+    def test_review_comes_two_days_after_can_do(self):
+        done = mastered("one", 1)
+        self.assertFalse(self.next(done, today=day(2)).review)
+        self.assertEqual(self.next(done, today=day(3)), c.Step("one", "predict", review=True))
+
+    def test_review_gaps_grow(self):
+        done = mastered("one", 1) + [c.Done("one", "predict", day(3)),
+                                     c.Done("one", "make", day(10), True)]
+        states = c.skill_states(self.ladder, done, set())
+        self.assertEqual(states["one"].reviews, 2)
+        self.assertEqual(states["one"].next_review, day(10 + 21))
+        later = done + [c.Done("one", "predict", day(31))]
+        self.assertEqual(c.skill_states(self.ladder, later, set())["one"].next_review, day(31 + 21))
+
+    def test_a_review_not_on_his_own_comes_back_soon_and_keeps_can_do(self):
+        done = mastered("one", 1) + [c.Done("one", "make", day(3), False)]
+        state = c.skill_states(self.ladder, done, set())["one"]
+        self.assertIs(state.status, c.Status.CAN_DO)
+        self.assertTrue(state.needs_practice)
+        self.assertEqual(state.next_review, day(3 + 2))
+
+    def test_most_overdue_review_first(self):
+        done = mastered("one", 5) + mastered("three", 1)
+        self.assertEqual(self.next(done, known=["two"], today=day(20)).skill_id, "three")
+
+    def test_review_kinds_take_turns(self):
+        two = self.ladder.skill("two")
+        self.assertEqual([c.review_kind(two, n) for n in range(3)], ["predict", "modify", "predict"])
+        self.assertEqual(c.review_kind(self.ladder.skill("three"), 0), "make")
+
+    def test_nothing_left(self):
+        done = mastered("one", 1) + mastered("two", 1) + mastered("three", 1)
+        self.assertIsNone(self.next(done, today=day(2)))
+
+
+class PositionTest(unittest.TestCase):
+    def setUp(self):
+        self.ladder = c.parse_ladder(SMALL)
+
+    def test_numbers(self):
+        pos = c.position(self.ladder, "two", "fix")
+        self.assertEqual((pos.level.id, pos.level_number, pos.skill_number, pos.step_number),
+                         ("A", 1, 2, 3))
+
+    def test_kind_outside_the_steps_has_no_step_number(self):
+        self.assertIsNone(c.position(self.ladder, "one", "modify").step_number)
+
+    def test_unknown_skill(self):
+        self.assertIsNone(c.position(self.ladder, "gone", "make"))
+
+    def test_current_level(self):
+        states = c.skill_states(self.ladder, [], {"one", "two"})
+        self.assertEqual(c.current_level(self.ladder, states).id, "B")
+        everything = c.skill_states(self.ladder, [], {"one", "two", "three"})
+        self.assertIsNone(c.current_level(self.ladder, everything))
+
+
+class LevelTextTest(unittest.TestCase):
+    def test_sorts_skills_by_what_he_knows(self):
+        ladder = c.parse_ladder(SMALL)
+        states = c.skill_states(ladder, [c.Done("two", "predict", DAY)], {"one"})
+        text = c.level_text(ladder, states)
+        self.assertIn("Knows: skill one (x).", text)
+        self.assertIn("Practising now: skill two (if).", text)
+        # Not learned yet: the title only, since keywords overlap with known skills.
+        self.assertIn("Not learned yet, so do not use: skill three.", text)
+
+    def test_nothing_known_yet(self):
+        ladder = c.parse_ladder(SMALL)
+        self.assertIn("Knows: nothing yet.", c.level_text(ladder, c.skill_states(ladder, [], set())))
+
+
+if __name__ == "__main__":
+    unittest.main()

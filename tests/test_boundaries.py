@@ -1,6 +1,6 @@
 """Module boundaries that must not erode as the app grows.
 
-- core.py stays pure: stdlib imports only, and no I/O modules.
+- core.py and curriculum.py stay pure: stdlib imports only, and no I/O modules.
 - Only reviewer.py and generator.py may import the Anthropic SDK.
 """
 
@@ -11,6 +11,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent.parent / "src" / "coding_teacher"
 LLM_MODULES = {"reviewer.py", "generator.py"}
+PURE_MODULES = ["core.py", "curriculum.py"]
 NO_IO_IN_CORE = {"sqlite3", "socket", "subprocess", "os", "io", "urllib", "http", "asyncio"}
 
 
@@ -38,10 +39,12 @@ class ImportScanTest(unittest.TestCase):
 
 
 class BoundariesTest(unittest.TestCase):
-    def test_core_imports_only_stdlib_without_io(self):
-        imports = top_level_imports(PACKAGE / "core.py")
-        self.assertLessEqual(imports, set(sys.stdlib_module_names), imports)
-        self.assertFalse(imports & NO_IO_IN_CORE, imports & NO_IO_IN_CORE)
+    def test_pure_modules_import_only_stdlib_without_io(self):
+        for name in PURE_MODULES:
+            with self.subTest(name):
+                imports = top_level_imports(PACKAGE / name)
+                self.assertLessEqual(imports, set(sys.stdlib_module_names), imports)
+                self.assertFalse(imports & NO_IO_IN_CORE, imports & NO_IO_IN_CORE)
 
     def test_only_llm_modules_import_anthropic(self):
         offenders = [

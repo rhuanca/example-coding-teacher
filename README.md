@@ -56,6 +56,19 @@ itself. Suggestions wait under "Suggested by the AI" until you edit and add
 them, or discard them; nothing reaches the kid before that. In Telegram,
 `/new` (or `/new lists`) does the same, with Add and Discard buttons.
 
+## Learning path
+
+`src/coding_teacher/curriculum.toml` is the ladder: levels in order, each with
+skills, the kinds of exercise per skill (predict, order the lines, fix the bug,
+change it, make it) and an "I can …" sentence. The comments at its top explain
+the rules. After editing it, check it and redeploy:
+
+```bash
+uv run teacher check-curriculum
+```
+
+`teacher serve` refuses to start with an invalid ladder.
+
 ## Telegram (optional)
 
 The bot sends the parent each review when it is ready (the kid's code as a

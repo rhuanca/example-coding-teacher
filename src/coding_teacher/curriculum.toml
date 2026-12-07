@@ -1,0 +1,317 @@
+# The learning ladder: levels in order, each with skills in order.
+#
+# Edit freely, then run `uv run teacher check-curriculum` and redeploy.
+# Rules:
+#   - A skill `id` is stored with every exercise: never change or reuse one.
+#     To drop a skill, delete it; its old exercises then show "(removed skill)".
+#   - `steps` are the kinds of exercise for the skill, in this order:
+#       predict  - read a program, write what it prints, then run it
+#       parsons  - put the lines of a program in the right order
+#       fix      - find and fix one bug
+#       modify   - change a working program
+#       make     - write a program
+#     Every skill ends with "make": two Makes solved on his own, on different
+#     days, mean "I can do this".
+#     A new idea gets all five; an extension of a known idea gets
+#     predict, modify, make. "fix" only where beginners often go wrong.
+#   - `can_do` is shown to the kid as written: literal, starts with "I can".
+#   - `max_lines` is about how long a Make program in this level should be.
+#
+# Ideas may be adapted with credit from: Raspberry Pi Foundation projects
+# (CC BY-SA 4.0), Exercism Python (MIT), Teach Computing (OGL v3),
+# Al Sweigart, "Invent Your Own Computer Games with Python" (CC BY-NC-SA 3.0).
+
+[kid]
+# What his exercise stories are about (his interest). Empty: everyday topics.
+theme = ""
+
+[[level]]
+id = "L1"
+title = "Basics"
+capstone = ""
+max_lines = 20
+
+  [[level.skill]]
+  id = "print_input"
+  title = "print and input"
+  can_do = "I can show text with print and ask a question with input."
+  keywords = ["print", "input"]
+  steps = ["predict", "make"]
+
+  [[level.skill]]
+  id = "variables"
+  title = "variables"
+  can_do = "I can keep a value in a variable and change it."
+  keywords = ["=", "int", "str"]
+  steps = ["predict", "make"]
+
+  [[level.skill]]
+  id = "for_range"
+  title = "for loops with range"
+  can_do = "I can repeat code with for and range."
+  keywords = ["for", "range"]
+  steps = ["predict", "make"]
+
+  [[level.skill]]
+  id = "if_else"
+  title = "if and else"
+  can_do = "I can choose what the program does with if and else."
+  keywords = ["if", "else", "==", "<", ">"]
+  steps = ["predict", "make"]
+
+  [[level.skill]]
+  id = "simple_and"
+  title = "simple and"
+  can_do = "I can check two things at once with and."
+  keywords = ["and"]
+  steps = ["predict", "make"]
+
+  [[level.skill]]
+  id = "basic_lists"
+  title = "basic lists"
+  can_do = "I can make a list and go through it with for."
+  keywords = ["[ ]", "for item in list"]
+  steps = ["predict", "make"]
+
+[[level]]
+id = "L2"
+title = "Decisions"
+capstone = "Ticket price calculator: ask for the age and the day, then print the price."
+max_lines = 25
+
+  [[level.skill]]
+  id = "elif"
+  title = "elif"
+  can_do = "I can choose between more than two cases with elif."
+  keywords = ["if", "elif", "else"]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "compound_conditions"
+  title = "and, or, not"
+  can_do = "I can join conditions with and, or and not."
+  keywords = ["and", "or", "not", "True", "False"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "nested_if"
+  title = "an if inside an if"
+  can_do = "I can put an if inside another if."
+  keywords = ["if", "indentation"]
+  steps = ["predict", "modify", "make"]
+
+[[level]]
+id = "L3"
+title = "Repeat until"
+capstone = "Number guessing game: the computer picks a number from 1 to 100, the player guesses, and the game says higher or lower."
+max_lines = 30
+
+  [[level.skill]]
+  id = "while_loop"
+  title = "while loops"
+  can_do = "I can repeat code while a condition is True."
+  keywords = ["while", "condition"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "counters"
+  title = "counting and adding up"
+  can_do = "I can count and add up numbers in a loop."
+  keywords = ["count = count + 1", "total = total + x", "+="]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "break"
+  title = "break"
+  can_do = "I can stop a loop early with break."
+  keywords = ["break", "while True"]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "random"
+  title = "random numbers"
+  can_do = "I can make the computer choose a random number."
+  keywords = ["import random", "random.randint"]
+  steps = ["modify", "make"]
+
+[[level]]
+id = "L4"
+title = "Functions"
+capstone = "Dice game: two players roll two dice, the bigger total wins. Every part is a function."
+max_lines = 40
+
+  [[level.skill]]
+  id = "def_basic"
+  title = "making a function"
+  can_do = "I can make my own function with def and call it."
+  keywords = ["def", "call", "()"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "parameters"
+  title = "parameters"
+  can_do = "I can give values to a function with parameters."
+  keywords = ["def name(a, b)", "argument", "parameter"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+[[level]]
+id = "L5"
+title = "Lists"
+capstone = "High score tracker: add scores, remove scores, show them and find the best one."
+max_lines = 40
+
+  [[level.skill]]
+  id = "list_change"
+  title = "adding and removing"
+  can_do = "I can add and remove items in a list."
+  keywords = ["append", "remove", "pop"]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "len_in"
+  title = "len and in"
+  can_do = "I can count the items in a list and check if an item is in it."
+  keywords = ["len", "in"]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "index_loops"
+  title = "positions in a list"
+  can_do = "I can use the position of each item in a list."
+  keywords = ["list[0]", "range(len(list))", "index"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "sum_max_by_hand"
+  title = "total and biggest by hand"
+  can_do = "I can find the total and the biggest number in a list with a loop."
+  keywords = ["total", "biggest", "for"]
+  steps = ["predict", "modify", "make"]
+
+[[level]]
+id = "L6"
+title = "Return values and menus"
+capstone = "Calculator with a menu: choose an operation, type two numbers, see the result, until you choose Quit."
+max_lines = 60
+
+  [[level.skill]]
+  id = "return_values"
+  title = "return"
+  can_do = "I can send a value back from a function with return."
+  keywords = ["return"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "menu_loop"
+  title = "a menu loop"
+  can_do = "I can show a menu again and again until the user chooses Quit."
+  keywords = ["while True", "menu", "break"]
+  steps = ["predict", "parsons", "modify", "make"]
+
+  [[level.skill]]
+  id = "menu_functions"
+  title = "one function per menu choice"
+  can_do = "I can give each menu choice its own function."
+  keywords = ["def", "menu", "call"]
+  steps = ["predict", "modify", "make"]
+
+[[level]]
+id = "L7"
+title = "Text"
+capstone = "Word quiz: ask questions, check the answers and show the score at the end."
+max_lines = 60
+
+  [[level.skill]]
+  id = "string_methods"
+  title = "text methods"
+  can_do = "I can change text with upper, lower, strip and split."
+  keywords = ["upper", "lower", "strip", "split"]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "f_strings"
+  title = "f-strings"
+  can_do = "I can put values inside text with an f-string."
+  keywords = ["f\"...{x}...\""]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "input_validation"
+  title = "checking what the user types"
+  can_do = "I can ask again until the user types something valid."
+  keywords = ["isdigit", "while", "input"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+[[level]]
+id = "L8"
+title = "Grids (2D lists)"
+capstone = "Tic-tac-toe on a 3 by 3 grid for two players."
+max_lines = 80
+
+  [[level.skill]]
+  id = "nested_lists"
+  title = "a list of lists"
+  can_do = "I can keep a grid in a list of lists and read one square."
+  keywords = ["grid[row][col]", "[[ ], [ ]]"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "nested_loops"
+  title = "a loop inside a loop"
+  can_do = "I can go through every square of a grid with two loops."
+  keywords = ["for row", "for col"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "grid_checks"
+  title = "checking rows and columns"
+  can_do = "I can check a whole row, column or diagonal of a grid."
+  keywords = ["row", "column", "diagonal"]
+  steps = ["predict", "modify", "make"]
+
+[[level]]
+id = "L9"
+title = "Dictionaries"
+capstone = "Text adventure: rooms are kept in a dictionary, and the player moves with a menu."
+max_lines = 80
+
+  [[level.skill]]
+  id = "dict_basics"
+  title = "dictionaries"
+  can_do = "I can keep values by name in a dictionary."
+  keywords = ["{ }", "key", "value", "d[key]"]
+  steps = ["predict", "parsons", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "dict_loops"
+  title = "looping over a dictionary"
+  can_do = "I can go through every key and value of a dictionary."
+  keywords = ["for key in d", "items"]
+  steps = ["predict", "modify", "make"]
+
+  [[level.skill]]
+  id = "nested_data"
+  title = "lists inside dictionaries"
+  can_do = "I can keep a list inside a dictionary and use it."
+  keywords = ["d[key][0]", "d[key].append"]
+  steps = ["predict", "parsons", "modify", "make"]
+
+[[level]]
+id = "L10"
+title = "Bigger programs"
+capstone = "Hangman or battleship, planned as a list of functions first."
+max_lines = 150
+
+  [[level.skill]]
+  id = "plan_functions"
+  title = "planning with functions"
+  can_do = "I can plan a program as a list of functions before I write it."
+  keywords = ["plan", "def", "main"]
+  steps = ["parsons", "make"]
+
+  [[level.skill]]
+  id = "test_functions"
+  title = "testing each function"
+  can_do = "I can test each function on its own before I join them."
+  keywords = ["test", "print", "call"]
+  steps = ["modify", "make"]

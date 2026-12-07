@@ -125,6 +125,30 @@ class SetPasswordCliTest(unittest.TestCase):
 
 
 
+class CheckCurriculumCliTest(unittest.TestCase):
+    def run_cli(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["check-curriculum"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_shipped_ladder_is_ok(self):
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("L2 Decisions:", out)
+        self.assertIn("OK: 10 levels", out)
+
+    def test_a_bad_ladder_is_reported(self):
+        from coding_teacher import curriculum, service
+
+        bad = curriculum.LadderError("level L2: max_lines must be a whole number above 0")
+        with mock.patch.object(service, "load_ladder", side_effect=bad):
+            code, out, err = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("curriculum.toml: level L2: max_lines", err)
+
+
 class BackupCliTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
