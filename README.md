@@ -40,6 +40,37 @@ uv run teacher serve                  # http://127.0.0.1:8000
 
 Set a monthly spend limit in the Anthropic Console as a backstop to the daily cap.
 
+## Telegram (optional)
+
+The bot sends the parent each review when it is ready (the kid's code as a
+`.py` file, then the two suggestions) with buttons: Send, Edit, Drop / Bring
+back, Ask the AI again, Mark as done. It also says when a review failed and
+when the kid sent the final version. `/today` lists the day's exercises and
+re-sends reviews that wait for you; `/cancel` stops an edit. It answers only
+you, in your private chat with it, and ignores everyone else.
+
+What you see is what the kid gets: a button pressed on an older copy of a
+review (after an edit, or after a server restart) does nothing and the bot
+sends the current version. Edits typed in Telegram are kept in memory, so a
+restart brings back the AI's drafts.
+
+1. In Telegram, talk to @BotFather: `/newbot`, then copy the token.
+   Also send it `/setjoingroups` → Disable, so nobody can add the bot to a group.
+2. Send your new bot any message, then (with `teacher serve` stopped):
+   ```bash
+   export TELEGRAM_BOT_TOKEN=...
+   uv run teacher telegram-chat-id      # prints your chat id
+   ```
+3. Add both to `.env` and start `teacher serve` as usual:
+
+| Setting | Meaning |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | From @BotFather. Sent only to api.telegram.org. |
+| `TELEGRAM_PARENT_CHAT_ID` | Your own chat id (a positive number; groups are refused). |
+| `TEACHER_PUBLIC_URL` | Optional, `https://…`. Adds an "Open in web" button. |
+
+Without these settings the app runs without the bot.
+
 ## Test
 
 ```bash

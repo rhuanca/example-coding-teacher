@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from coding_teacher import db, service
 from coding_teacher.config import Config
 from coding_teacher.passwords import hash_password
+from coding_teacher.runner import ReviewRunner
 from coding_teacher.web.app import create_app
 from tests.support import FakeReviewer, memory_db
 
@@ -28,7 +29,9 @@ class WebTestCase(unittest.TestCase):
         db.add_user(self.conn, "dad", "parent", PASSWORD_HASH)
         db.add_user(self.conn, "kid", "kid", PASSWORD_HASH)
         self.reviewer = FakeReviewer()
-        self.app = create_app(make_config(**self.config_overrides), self.conn, self.reviewer)
+        config = make_config(**self.config_overrides)
+        self.runner = ReviewRunner(self.conn, self.reviewer, "m", config.daily_llm_cap)
+        self.app = create_app(config, self.conn, self.runner)
 
     def tearDown(self):
         self.conn.close()

@@ -1,4 +1,4 @@
-"""Command line: `teacher init-db`, `teacher add-user` and `teacher serve`.
+"""Command line: `teacher init-db`, `add-user`, `serve` and `telegram-chat-id`.
 
 There is no signup page; users exist only if they are added here.
 """
@@ -29,10 +29,13 @@ def main(argv: list[str] | None = None) -> int:
     serve = sub.add_parser("serve", help="run the web app")
     serve.add_argument("--host", default="127.0.0.1", help="default: only this machine")
     serve.add_argument("--port", type=int, default=8000)
+    sub.add_parser("telegram-chat-id", help="show the chat id of who wrote to the bot")
     args = parser.parse_args(argv)
 
     if args.command == "serve":
         return _serve(args)
+    if args.command == "telegram-chat-id":
+        return _telegram_chat_id()
 
     if args.command == "add-user":
         if not os.path.exists(args.db):
@@ -75,8 +78,10 @@ def _serve(args: argparse.Namespace) -> int:
 
     import uvicorn
 
+    from coding_teacher.bot import ParentBot
     from coding_teacher.config import Config, ConfigError
     from coding_teacher.reviewer import make_review_fn
+    from coding_teacher.runner import ReviewRunner
     from coding_teacher.web.app import create_app
 
     if not os.path.exists(args.db):
@@ -92,8 +97,40 @@ def _serve(args: argparse.Namespace) -> int:
         return 1
     conn = db.connect(config.db_path)
     db.init_db(conn)
-    review_fn = make_review_fn(config.review_model)
-    app = create_app(config, conn, review_fn)
+    runner = ReviewRunner(conn, make_review_fn(config.review_model), config.review_model,
+                          config.daily_llm_cap)
+    bot = None
+    if config.telegram_token:
+        bot = ParentBot.create(config, conn, runner)
+        runner.on_change = bot.exercise_changed
+        print("Telegram bot: configured (the log says if it could not start)")
+    else:
+        print("Telegram bot: off (TELEGRAM_BOT_TOKEN not set)")
+    app = create_app(config, conn, runner, bot.running() if bot else None)
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True)
     conn.close()
+    return 0
+
+
+def _telegram_chat_id() -> int:
+    """Print the chats that wrote to the bot, to find TELEGRAM_PARENT_CHAT_ID.
+
+    Send the bot any message first. Run this while `teacher serve` is stopped:
+    Telegram gives the messages to only one reader.
+    """
+    import asyncio
+
+    from coding_teacher.bot import recent_chats
+
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token:
+        print("TELEGRAM_BOT_TOKEN must be set.", file=sys.stderr)
+        return 1
+    chats = asyncio.run(recent_chats(token))
+    if not chats:
+        print("No messages yet. Send the bot a message in Telegram, then run this again.")
+        return 0
+    for chat_id, name in chats:
+        print(f"{chat_id}  {name}")
+    print("Put your chat id in TELEGRAM_PARENT_CHAT_ID.")
     return 0

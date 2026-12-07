@@ -27,6 +27,28 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((config.daily_llm_cap, config.parent_name), (3, "Papa"))
         self.assertFalse(config.secure_cookies)
 
+    def test_telegram_needs_both_settings(self):
+        for env in [{"TELEGRAM_BOT_TOKEN": "t"}, {"TELEGRAM_PARENT_CHAT_ID": "1"}]:
+            with self.subTest(env=env), self.assertRaises(ConfigError):
+                Config.from_env({"TEACHER_SESSION_SECRET": SECRET, **env})
+
+    def test_telegram_settings(self):
+        config = Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TELEGRAM_BOT_TOKEN": "t",
+                                  "TELEGRAM_PARENT_CHAT_ID": "42",
+                                  "TEACHER_PUBLIC_URL": "https://teacher.example/"})
+        self.assertEqual((config.telegram_token, config.telegram_parent_chat_id), ("t", 42))
+        self.assertEqual(config.public_url, "https://teacher.example")
+
+    def test_group_chat_refused(self):
+        with self.assertRaises(ConfigError):
+            Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TELEGRAM_BOT_TOKEN": "t",
+                             "TELEGRAM_PARENT_CHAT_ID": "-100123"})
+
+    def test_public_url_must_be_https(self):
+        with self.assertRaises(ConfigError):
+            Config.from_env({"TEACHER_SESSION_SECRET": SECRET,
+                             "TEACHER_PUBLIC_URL": "http://teacher.example"})
+
     def test_bad_cap(self):
         with self.assertRaises(ConfigError):
             Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TEACHER_DAILY_LLM_CAP": "lots"})

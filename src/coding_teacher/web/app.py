@@ -3,10 +3,8 @@
 Server-rendered HTML. No signup route: users come only from `teacher add-user`.
 """
 
-import asyncio
-import logging
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,8 +17,14 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from coding_teacher import db, service
 from coding_teacher.config import Config
-from coding_teacher.core import MAX_ROUNDS, InvalidTransition, Status, is_final_submission
+from coding_teacher.core import (
+    MAX_ROUNDS,
+    InvalidTransition,
+    Status,
+    is_final_submission,
+)
 from coding_teacher.passwords import hash_password, verify_password
+from coding_teacher.runner import ReviewRunner
 from coding_teacher.web.auth import (
     LoginThrottle,
     checked_form,
@@ -29,7 +33,6 @@ from coding_teacher.web.auth import (
     require_role,
 )
 
-log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 SESSION_DAYS = 30
 
@@ -39,16 +42,6 @@ parent_only = Depends(require_role("parent"))
 form_dep = Depends(checked_form)
 kid_post = [kid_only, form_dep]
 parent_post = [parent_only, form_dep]
-
-# What the parent sees for each step, on every page.
-LABELS = {
-    Status.ASSIGNED: "Waiting for the kid's code",
-    Status.REVIEWING: "AI is reviewing",
-    Status.REVIEW_FAILED: "Review failed",
-    Status.AWAITING_PARENT: "Ready for you",
-    Status.FEEDBACK_SENT: "Kid is fixing",
-    Status.DONE: "Done",
-}
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
@@ -71,28 +64,24 @@ def when(utc_text: str | None) -> str:
     return f"{moment.day} {moment:%b, %H:%M}"
 
 
-def create_app(config: Config, conn: sqlite3.Connection, review_fn: service.ReviewFn) -> FastAPI:
+def create_app(
+    config: Config,
+    conn: sqlite3.Connection,
+    runner: ReviewRunner,
+    bot: AbstractAsyncContextManager | None = None,
+) -> FastAPI:
+    """`bot`, if given, runs (Telegram polling) for as long as the app runs."""
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.globals.update(labels=LABELS, Status=Status, MAX_ROUNDS=MAX_ROUNDS,
+    templates.env.globals.update(labels=service.PARENT_LABELS, Status=Status, MAX_ROUNDS=MAX_ROUNDS,
                                  parent_name=config.parent_name)
     templates.env.filters["when"] = when
     throttle = LoginThrottle()
-    tasks: set[asyncio.Task] = set()
-
-    def start_review(exercise_id: int) -> None:
-        task = asyncio.create_task(
-            service.run_review(
-                conn, review_fn, exercise_id, config.review_model, config.daily_llm_cap
-            )
-        )
-        tasks.add(task)
-        task.add_done_callback(_finished(tasks))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        for exercise_id in service.exercises_needing_review(conn):
-            start_review(exercise_id)
-        yield
+        async with bot or nullcontext():
+            runner.resume_unfinished()
+            yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(
@@ -216,9 +205,10 @@ def create_app(config: Config, conn: sqlite3.Connection, review_fn: service.Revi
             return redirect(here, request, f"Your code is already sent. {config.parent_name} "
                             "is looking at it. You do not need to send it again.")
         if needs_review:
-            start_review(exercise_id)
+            runner.start(exercise_id)
             return redirect(here, request, f"Thank you. Your code was sent to "
                             f"{config.parent_name}.")
+        runner.changed(exercise_id)  # tell the parent the final version arrived
         return redirect(here, request, "Thank you. You finished this exercise.")
 
     # ---------- parent ----------
@@ -280,7 +270,7 @@ def create_app(config: Config, conn: sqlite3.Connection, review_fn: service.Revi
             service.request_review_again(conn, exercise_id)
         except InvalidTransition:
             return redirect(here, request, "A new review cannot start at this step.", "problem")
-        start_review(exercise_id)
+        runner.start(exercise_id)
         return redirect(here, request, "A new review has started.")
 
     @app.post("/parent/exercise/{exercise_id}/done", dependencies=parent_post)
@@ -325,11 +315,3 @@ async def _read_code(form: FormData, max_bytes: int,
         return "", None, "There is no code yet. Paste your code or choose your .py file."
     return code, filename, None
 
-
-def _finished(tasks: set[asyncio.Task]):
-    def callback(task: asyncio.Task) -> None:
-        tasks.discard(task)
-        if not task.cancelled() and task.exception() is not None:
-            log.error("review task failed", exc_info=task.exception())
-
-    return callback

@@ -16,6 +16,16 @@ from coding_teacher.reviewer import Review, ReviewFailed
 # (exercise text, code, round, earlier messages to the kid) -> Review
 ReviewFn = Callable[[str, str, int, list[str]], Awaitable[Review]]
 
+# What the parent sees for each step, on the web pages and in Telegram.
+PARENT_LABELS = {
+    Status.ASSIGNED: "Waiting for the kid's code",
+    Status.REVIEWING: "AI is reviewing",
+    Status.REVIEW_FAILED: "Review failed",
+    Status.AWAITING_PARENT: "Ready for you",
+    Status.FEEDBACK_SENT: "Kid is fixing",
+    Status.DONE: "Done",
+}
+
 DAILY_CAP_MESSAGE = "The daily limit of AI reviews is reached. Try again tomorrow."
 
 

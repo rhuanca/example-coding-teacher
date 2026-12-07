@@ -1,0 +1,538 @@
+"""Telegram bot for the parent.
+
+Pushes "review ready" messages (the kid's code as a .py file, then the AI's two
+suggestions with buttons), lets the parent send, edit, drop, ask again or mark
+done, and answers /today. It talks only to the parent; everything else is
+ignored. Messages are plain text: no Markdown, so code and AI text need no
+escaping.
+
+Safety rule: what the parent sees is what the kid gets. A Send, Edit or Drop
+press acts only if the message it was pressed on still shows the current text;
+otherwise nothing happens and the current version is sent again.
+"""
+
+import asyncio
+import contextlib
+import logging
+import sqlite3
+from dataclasses import dataclass
+
+from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction
+from telegram.ext import (
+    ApplicationBuilder,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    ExtBot,
+    MessageHandler,
+    filters,
+)
+
+from coding_teacher import core, service
+from coding_teacher.config import Config
+from coding_teacher.core import MAX_ROUNDS, Status
+from coding_teacher.runner import ReviewRunner
+
+log = logging.getLogger(__name__)
+
+# The token goes only here. Pinned, so nothing in the environment can redirect it.
+TELEGRAM_API = "https://api.telegram.org/bot"
+MAX_TEXT = 4000  # Telegram's limit is 4096 characters
+TYPING_EVERY_SECONDS = 4  # "typing…" disappears after about 5 seconds
+WAS_LENGTH = 60
+
+HELP = (
+    "I send you each AI review when it is ready: first the kid's code as a file, then "
+    "the two changes the AI suggests.\n\n"
+    '"Why" is only for you. "Kid reads" is exactly what the kid sees, under "Message from '
+    '{parent_name}". Edit or drop a change, then press Send.\n\n'
+    "/today lists today's exercises.\n/cancel stops an edit and keeps the text."
+)
+
+
+def telegram_bot(token: str) -> ExtBot:
+    """The only place a Telegram client is made, so the token's destination is fixed."""
+    return ExtBot(token, base_url=TELEGRAM_API)
+
+
+@dataclass(frozen=True)
+class Press:
+    """What a button press asks for. Encoded in the button's callback data."""
+
+    action: str  # send | edit | drop | again | done | done_yes
+    exercise_id: int
+    review_id: int
+    n: int = 0  # which change (1 or 2), for edit and drop
+
+    def data(self) -> str:
+        return f"{self.action}:{self.exercise_id}:{self.review_id}:{self.n}"
+
+    @classmethod
+    def parse(cls, data: str | None) -> "Press | None":
+        try:
+            action, exercise_id, review_id, n = (data or "").split(":")
+            return cls(action, int(exercise_id), int(review_id), int(n))
+        except ValueError:
+            return None
+
+
+@contextlib.asynccontextmanager
+async def typing(bot, chat_id: int):
+    """Show "typing…" while the block runs.
+
+    It runs beside the work and never blocks it, and its own failures are
+    ignored: it is only a sign that the bot is busy.
+    """
+
+    async def keep_typing():
+        while True:
+            with contextlib.suppress(Exception):
+                await bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
+            await asyncio.sleep(TYPING_EVERY_SECONDS)
+
+    task = asyncio.create_task(keep_typing())
+    await asyncio.sleep(0)  # let the first "typing…" start before the work does
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+def review_text(exercise: service.Exercise, review: service.StoredReview,
+                drafts: list[str]) -> str:
+    last = exercise.round >= MAX_ROUNDS
+    round_text = f"round {exercise.round} of {MAX_ROUNDS}" + (", last round" if last else "")
+    lines = [f"Review ready: {exercise.title} ({round_text})", "", review.parent_summary or ""]
+    for i, (suggestion, draft) in enumerate(zip(review.suggestions, drafts, strict=True), 1):
+        if draft:
+            reads = f"Kid reads: {draft}"
+        else:
+            reads = f"Kid reads: (dropped, was: {_short(suggestion['draft_for_kid'])})"
+        lines += [
+            "",
+            f"Change {i} · {suggestion['category']} · {suggestion['line_hint']}",
+            f"Why: {suggestion['why_for_parent']}",
+            reads,
+        ]
+    lines.append("")
+    if last:
+        lines.append("After this, the kid's next code finishes the exercise. "
+                     "It will not be reviewed.")
+    lines.append("Ask the AI again uses one of today's AI reviews and replaces your edits.")
+    return _fit("\n".join(lines))
+
+
+def review_buttons(exercise: service.Exercise, review_id: int, drafts: list[str],
+                   public_url: str | None) -> InlineKeyboardMarkup:
+    def button(label: str, action: str, n: int = 0) -> InlineKeyboardButton:
+        return InlineKeyboardButton(label, callback_data=Press(action, exercise.id, review_id,
+                                                               n).data())
+
+    rows = []
+    count = sum(1 for d in drafts if d)
+    if count:
+        label = f"Send {count} change{'s' if count > 1 else ''}"
+        label += " (last round)" if exercise.round >= MAX_ROUNDS else " to the kid"
+        rows.append([button(label, "send")])
+    for n, draft in enumerate(drafts, 1):
+        rows.append([button(f"Edit {n}", "edit", n),
+                     button(f"Drop {n}" if draft else f"Bring back {n}", "drop", n)])
+    rows.append([button("Ask the AI again", "again")])
+    last_row = [button("Mark as done…", "done")]
+    if public_url:
+        last_row.append(InlineKeyboardButton(
+            "Open in web", url=f"{public_url}/parent/exercise/{exercise.id}"))
+    rows.append(last_row)
+    return InlineKeyboardMarkup(rows)
+
+
+class ParentBot:
+    def __init__(self, conn: sqlite3.Connection, runner: ReviewRunner, bot, chat_id: int,
+                 parent_name: str, public_url: str | None = None):
+        self.conn = conn
+        self.runner = runner
+        self.bot = bot
+        self.chat_id = chat_id
+        self.parent_name = parent_name
+        self.public_url = public_url
+        # The texts for the kid while the parent edits them, by review id. Kept in
+        # memory: after a restart they start again from the AI's drafts, and the
+        # "what you see is what you send" check stops any old message from sending.
+        self.drafts: dict[int, list[str]] = {}
+        # Edit prompts waiting for an answer: prompt message id -> (exercise, review, n).
+        self.pending_edits: dict[int, tuple[int, int, int]] = {}
+        self.application = None
+
+    @classmethod
+    def create(cls, config: Config, conn: sqlite3.Connection, runner: ReviewRunner) -> "ParentBot":
+        application = ApplicationBuilder().bot(telegram_bot(config.telegram_token)).build()
+        self = cls(conn, runner, application.bot, config.telegram_parent_chat_id,
+                   config.parent_name, config.public_url)
+        self.application = application
+        only_parent = filters.Chat(chat_id=self.chat_id) & filters.User(user_id=self.chat_id)
+        application.add_handler(CommandHandler(["start", "help"], self.on_help,
+                                               filters=only_parent))
+        application.add_handler(CommandHandler("today", self.on_today, filters=only_parent))
+        application.add_handler(CommandHandler("cancel", self.on_cancel, filters=only_parent))
+        application.add_handler(CallbackQueryHandler(self.on_button))  # checked inside
+        application.add_handler(MessageHandler(only_parent & filters.TEXT & ~filters.COMMAND,
+                                               self.on_text))
+        application.add_error_handler(self.on_error)
+        return self
+
+    @contextlib.asynccontextmanager
+    async def running(self):
+        """Poll Telegram while the web app runs.
+
+        If Telegram cannot be reached or the token is wrong, the web app still
+        runs: only the Telegram messages are missing.
+        """
+        app = self.application
+        started = False
+        try:
+            await app.initialize()
+            await app.start()
+            await app.updater.start_polling(
+                drop_pending_updates=True, allowed_updates=["message", "callback_query"]
+            )
+            started = True
+            log.info("Telegram bot is running")
+        except Exception:
+            log.exception("Telegram bot could not start. The web app runs without it.")
+            await self._stop_quietly()
+        try:
+            yield
+        finally:
+            if started:
+                await self._stop_quietly()
+
+    async def _stop_quietly(self) -> None:
+        app = self.application
+        if app.updater and app.updater.running:
+            with contextlib.suppress(Exception):
+                await app.updater.stop()
+        if app.running:
+            with contextlib.suppress(Exception):
+                await app.stop()
+        with contextlib.suppress(Exception):
+            await app.shutdown()
+
+    # ---------- messages the bot sends by itself ----------
+
+    async def exercise_changed(self, exercise_id: int) -> None:
+        """Called by the review runner: tell the parent what happened."""
+        exercise = service.get_exercise(self.conn, exercise_id)
+        if exercise.status is Status.AWAITING_PARENT:
+            await self.send_review(exercise, with_code=True)
+        elif exercise.status is Status.REVIEW_FAILED:
+            review = service.latest_review(self.conn, exercise_id)
+            markup = InlineKeyboardMarkup([[
+                InlineKeyboardButton("Try the review again", callback_data=Press(
+                    "again", exercise_id, review.id).data()),
+                InlineKeyboardButton("Mark as done…", callback_data=Press(
+                    "done", exercise_id, review.id).data()),
+            ]])
+            await self.bot.send_message(
+                self.chat_id, f"The review of {exercise.title} did not work: {review.error}",
+                reply_markup=markup)
+        elif exercise.status is Status.DONE:
+            async with typing(self.bot, self.chat_id):
+                await self._send_code(exercise, "Final code")
+                await self.bot.send_message(
+                    self.chat_id,
+                    f"{exercise.title}: the kid sent the final version. The exercise is finished.")
+
+    async def send_review(self, exercise: service.Exercise, with_code: bool) -> None:
+        review = service.latest_review(self.conn, exercise.id)
+        drafts = self._drafts(review)
+        async with typing(self.bot, self.chat_id):
+            if with_code:
+                await self._send_code(exercise, f"Code, round {exercise.round} of {MAX_ROUNDS}")
+            await self.bot.send_message(
+                self.chat_id,
+                review_text(exercise, review, drafts),
+                reply_markup=review_buttons(exercise, review.id, drafts, self.public_url),
+            )
+
+    # ---------- commands and text ----------
+
+    async def on_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if self._from_parent(update):
+            await update.message.reply_text(HELP.format(parent_name=self.parent_name))
+
+    async def on_today(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._from_parent(update):
+            return
+        exercises = service.kid_today(self.conn)
+        if not exercises:
+            await update.message.reply_text("No exercises today.")
+            return
+        lines = []
+        for e in exercises:
+            step = service.PARENT_LABELS[e.status]
+            if 0 < e.round <= MAX_ROUNDS:
+                step += f" · round {e.round} of {MAX_ROUNDS}"
+            if e.status is Status.FEEDBACK_SENT:
+                feedback = service.feedback_for(self.conn, e.id)
+                step += " · sent, seen" if feedback and feedback[-1].seen else " · sent, not seen yet"
+            lines.append(f"- {e.title}: {step}")
+        await update.message.reply_text(_fit("\n".join(lines)))
+        for e in exercises:  # bring back the reviews that wait for the parent
+            if e.status is Status.AWAITING_PARENT:
+                await self.send_review(e, with_code=False)
+
+    async def on_cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._from_parent(update):
+            return
+        if not self.pending_edits:
+            await update.message.reply_text("Nothing to cancel.")
+            return
+        pending = list(self.pending_edits.values())
+        self.pending_edits.clear()
+        await update.message.reply_text("Kept as it was.")
+        for exercise_id, review_id in {(e, r) for e, r, _ in pending}:
+            exercise = self._open_review(exercise_id, review_id)
+            if exercise:
+                await self.send_review(exercise, with_code=False)
+
+    async def on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._from_parent(update):
+            return
+        replied_to = update.message.reply_to_message
+        key = replied_to.message_id if replied_to else None
+        if key not in self.pending_edits:
+            await update.message.reply_text(
+                "To change what the kid reads, press Edit 1 or Edit 2 under the review first. "
+                "/today lists today's exercises.")
+            return
+        exercise_id, review_id, n = self.pending_edits.pop(key)
+        exercise = self._open_review(exercise_id, review_id)
+        if exercise is None:
+            await update.message.reply_text(self._stale_reason(exercise_id, review_id))
+            return
+        review = service.latest_review(self.conn, exercise_id)
+        self._drafts(review)[n - 1] = update.message.text.strip()
+        await self.send_review(exercise, with_code=False)
+
+    async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        log.error("telegram handler failed", exc_info=context.error)
+
+    # ---------- button presses ----------
+
+    async def on_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        if not self._from_parent(update):
+            return
+        press = Press.parse(query.data)
+        actions = {
+            "send": self._press_send,
+            "edit": self._press_edit,
+            "drop": self._press_drop,
+            "again": self._press_again,
+            "done": self._press_done,
+            "done_yes": self._press_done_yes,
+        }
+        if press is None or press.action not in actions:
+            await query.answer("This button does not work any more.")
+            return
+        await actions[press.action](query, press)
+
+    async def _press_send(self, query, press: Press) -> None:
+        exercise, review = await self._shown_review(query, press)
+        if exercise is None:
+            return
+        changes = self._drafts(review)
+        try:
+            service.send_feedback(self.conn, exercise.id, changes)
+        except ValueError:
+            await query.answer("Every change is dropped. Bring one back, or mark as done.",
+                               show_alert=True)
+            return
+        self.drafts.pop(review.id, None)
+        sent = [c for c in changes if c.strip()]
+        await query.answer("Sent.")
+        await query.edit_message_reply_markup(None)
+        listing = "\n".join(f"Change {i} of {len(sent)}: {c}" for i, c in enumerate(sent, 1))
+        await self.bot.send_message(self.chat_id, _fit(f"Sent to the kid ({exercise.title}):\n"
+                                                       f"{listing}"))
+
+    async def _press_edit(self, query, press: Press) -> None:
+        exercise, review = await self._shown_review(query, press)
+        if exercise is None:
+            return
+        current = self._drafts(review)[press.n - 1]
+        await query.answer()
+        # This message is replaced by a new one after the edit; take its buttons away.
+        await query.edit_message_reply_markup(None)
+        prompt = await self.bot.send_message(
+            self.chat_id,
+            f"Now the kid reads: {current or '(dropped)'}\n\n"
+            f"Send the new text for change {press.n} ({exercise.title}). "
+            "Send /cancel to keep it.",
+            reply_markup=ForceReply(input_field_placeholder="What the kid reads"),
+        )
+        self.pending_edits[prompt.message_id] = (exercise.id, review.id, press.n)
+
+    async def _press_drop(self, query, press: Press) -> None:
+        exercise, review = await self._shown_review(query, press)
+        if exercise is None:
+            return
+        drafts = self._drafts(review)
+        if drafts[press.n - 1]:
+            drafts[press.n - 1] = ""
+            await query.answer(f"Change {press.n} dropped.")
+        else:
+            drafts[press.n - 1] = review.suggestions[press.n - 1]["draft_for_kid"]
+            await query.answer(f"Change {press.n} is back.")
+        await query.edit_message_text(
+            review_text(exercise, review, drafts),
+            reply_markup=review_buttons(exercise, review.id, drafts, self.public_url),
+        )
+
+    async def _press_again(self, query, press: Press) -> None:
+        exercise = await self._open_or_explain(query, press, Status.AWAITING_PARENT,
+                                               Status.REVIEW_FAILED)
+        if exercise is None:
+            return
+        used = service.llm_calls_today(self.conn)
+        if not core.can_call_llm(used, self.runner.daily_cap):
+            await query.answer(f"No AI reviews left today ({used} of {self.runner.daily_cap} "
+                               "used).", show_alert=True)
+            return
+        service.request_review_again(self.conn, exercise.id)
+        self.runner.start(exercise.id)
+        await query.answer("A new review has started.")
+        await query.edit_message_reply_markup(None)
+        await self.bot.send_message(
+            self.chat_id,
+            f"A new review of {exercise.title} has started ({used + 1} of "
+            f"{self.runner.daily_cap} AI reviews used today). I will send it when it is ready.")
+
+    async def _press_done(self, query, press: Press) -> None:
+        exercise = await self._open_or_explain(query, press, Status.AWAITING_PARENT,
+                                               Status.REVIEW_FAILED, Status.FEEDBACK_SENT)
+        if exercise is None:
+            return
+        await query.answer()
+        await self.bot.send_message(
+            self.chat_id,
+            f'Mark {exercise.title} as done? The kid sees "Finished. Well done." and cannot '
+            "send more code. This cannot be undone.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                "Yes, mark as done", callback_data=Press("done_yes", exercise.id,
+                                                         press.review_id).data())]]),
+        )
+
+    async def _press_done_yes(self, query, press: Press) -> None:
+        exercise = await self._open_or_explain(query, press, Status.AWAITING_PARENT,
+                                               Status.REVIEW_FAILED, Status.FEEDBACK_SENT)
+        if exercise is None:
+            return
+        service.mark_done(self.conn, exercise.id)
+        await query.answer("Marked as done.")
+        await query.edit_message_text(f"Marked as done: {exercise.title}")
+
+    # ---------- checks ----------
+
+    def _from_parent(self, update: Update) -> bool:
+        """Only the parent's private chat: the chat and the sender must both be the parent."""
+        chat, user = update.effective_chat, update.effective_user
+        return (chat is not None and user is not None
+                and chat.id == self.chat_id and user.id == self.chat_id)
+
+    async def _open_or_explain(self, query, press: Press,
+                               *statuses: Status) -> service.Exercise | None:
+        """The exercise if the button still applies; otherwise say why and remove the buttons."""
+        exercise = self._open_review(press.exercise_id, press.review_id, *statuses)
+        if exercise is None:
+            await query.answer(self._stale_reason(press.exercise_id, press.review_id))
+            with contextlib.suppress(Exception):
+                await query.edit_message_reply_markup(None)
+        return exercise
+
+    async def _shown_review(self, query, press: Press):
+        """For Send, Edit and Drop: (exercise, review) only if the message pressed on
+        still shows exactly the current text. Otherwise nothing happens, and the
+        current version is sent as a new message."""
+        exercise = await self._open_or_explain(query, press)
+        if exercise is None:
+            return None, None
+        review = service.latest_review(self.conn, exercise.id)
+        drafts = self._drafts(review)
+        if not 1 <= press.n <= len(drafts) and press.action != "send":
+            await query.answer("This button does not work any more.")
+            return None, None
+        shown = (getattr(query.message, "text", None) or "").strip()
+        if shown != review_text(exercise, review, drafts).strip():
+            await query.answer("This message is out of date, so nothing happened. "
+                               "The current version is below.", show_alert=True)
+            with contextlib.suppress(Exception):
+                await query.edit_message_reply_markup(None)
+            await self.send_review(exercise, with_code=False)
+            return None, None
+        return exercise, review
+
+    def _open_review(self, exercise_id: int, review_id: int,
+                     *statuses: Status) -> service.Exercise | None:
+        """The exercise, if this button's review is still the latest and the step allows it."""
+        statuses = statuses or (Status.AWAITING_PARENT,)
+        try:
+            exercise = service.get_exercise(self.conn, exercise_id)
+        except service.NotFound:
+            return None
+        review = service.latest_review(self.conn, exercise_id)
+        if exercise.status not in statuses or review is None or review.id != review_id:
+            return None
+        return exercise
+
+    def _stale_reason(self, exercise_id: int, review_id: int) -> str:
+        try:
+            exercise = service.get_exercise(self.conn, exercise_id)
+        except service.NotFound:
+            return "This exercise does not exist any more."
+        review = service.latest_review(self.conn, exercise_id)
+        if exercise.status is Status.DONE:
+            return "This exercise is finished."
+        if exercise.status is Status.REVIEWING:
+            return "The AI is reviewing again. I will send the new review."
+        if review is not None and review.id != review_id:
+            return "A newer review replaced this one. See the latest message."
+        if exercise.status is Status.FEEDBACK_SENT:
+            return "Already sent to the kid."
+        return "This review is not open any more."
+
+    def _drafts(self, review: service.StoredReview) -> list[str]:
+        if review.id not in self.drafts:
+            self.drafts[review.id] = [s["draft_for_kid"] for s in review.suggestions]
+        return self.drafts[review.id]
+
+    async def _send_code(self, exercise: service.Exercise, caption: str) -> None:
+        submission = service.submissions_for(self.conn, exercise.id)[-1]
+        filename = submission.filename or f"exercise-{exercise.id}-round-{submission.round}"
+        if not filename.endswith(".py"):
+            filename += ".py"
+        await self.bot.send_document(
+            self.chat_id, document=submission.code.encode(), filename=filename,
+            caption=f"{exercise.title}: {caption}",
+        )
+
+
+async def recent_chats(token: str) -> list[tuple[int, str]]:
+    """Chats that recently wrote to the bot: (chat id, name). For setup only."""
+    async with telegram_bot(token) as bot:
+        updates = await bot.get_updates(timeout=0)
+    chats = {}
+    for u in updates:
+        if u.effective_chat:
+            chat = u.effective_chat
+            chats[chat.id] = chat.full_name or chat.title or ""
+    return sorted(chats.items())
+
+
+def _short(text: str) -> str:
+    return text if len(text) <= WAS_LENGTH else text[: WAS_LENGTH - 1] + "…"
+
+
+def _fit(text: str) -> str:
+    return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
