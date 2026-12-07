@@ -83,5 +83,43 @@ class CliTest(unittest.TestCase):
         self.assertIn("already exists", err)
 
 
+
+class BackupCliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "t.db")
+        self.folder = os.path.join(self.tmp.name, "backups")
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--db", self.path, *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_needs_an_existing_database(self):
+        code, _, err = self.run_cli("backup", "--dir", self.folder)
+        self.assertEqual(code, 1)
+        self.assertIn("init-db", err)
+
+    def test_copies_without_upgrading_the_schema(self):
+        from importlib.resources import files
+
+        with contextlib.closing(db.connect(self.path)) as conn:  # an old (v1) database
+            conn.executescript(files("coding_teacher").joinpath("schema.sql").read_text())
+        code, out, _ = self.run_cli("backup", "--dir", self.folder)
+        self.assertEqual(code, 0)
+        copy = out.split("Backup: ")[1].strip()
+        for path in (self.path, copy):
+            with contextlib.closing(db.connect(path)) as conn:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1, path)
+
+    def test_bad_keep(self):
+        self.run_cli("init-db")
+        code, _, err = self.run_cli("backup", "--dir", self.folder, "--keep", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("keep", err)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,8 +12,10 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from coding_teacher import db, service
 from coding_teacher.config import Config
@@ -26,6 +28,8 @@ from coding_teacher.core import (
 from coding_teacher.passwords import hash_password, verify_password
 from coding_teacher.reviewer import AIFailed
 from coding_teacher.runner import ReviewRunner
+from coding_teacher.web.access import HEADER as ACCESS_HEADER
+from coding_teacher.web.access import AccessDenied, AccessVerifier
 from coding_teacher.web.auth import (
     LoginThrottle,
     checked_form,
@@ -71,8 +75,17 @@ def create_app(
     runner: ReviewRunner,
     suggest: service.Suggest,
     bot: AbstractAsyncContextManager | None = None,
+    access: AccessVerifier | None = None,
 ) -> FastAPI:
-    """`bot`, if given, runs (Telegram polling) for as long as the app runs."""
+    """`bot`, if given, runs (Telegram polling) for as long as the app runs.
+
+    With the Cloudflare Access pair in `config`, every request must carry a valid
+    Access assertion. `access` replaces the default verifier (tests only).
+    """
+    if config.access_team_domain and access is None:
+        access = AccessVerifier(config.access_team_domain, config.access_audience)
+    if access is not None and not config.access_team_domain:
+        raise ValueError("an Access verifier needs the Access settings")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(labels=service.PARENT_LABELS, Status=Status, MAX_ROUNDS=MAX_ROUNDS,
                                  parent_name=config.parent_name)
@@ -95,11 +108,25 @@ def create_app(
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
+    if access is not None:
+        @app.middleware("http")
+        async def access_check(request: Request, call_next):
+            try:
+                await run_in_threadpool(access.verify, request.headers.get(ACCESS_HEADER))
+            except AccessDenied:
+                return PlainTextResponse(
+                    "Sign in through Cloudflare Access to use this site.", status_code=403)
+            return await call_next(request)
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
         return response
+
+    if config.allowed_hosts:
+        # Outermost: a request for any other host name is refused first.
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.allowed_hosts)
 
     def render(request: Request, name: str, status_code: int = 200, **context) -> HTMLResponse:
         context.setdefault("flash", request.session.pop("flash", None))

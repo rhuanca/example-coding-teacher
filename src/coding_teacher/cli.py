@@ -10,6 +10,7 @@ import getpass
 import os
 import sqlite3
 import sys
+from pathlib import Path
 
 from coding_teacher import db
 from coding_teacher.passwords import hash_password
@@ -31,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--host", default="127.0.0.1", help="default: only this machine")
     serve.add_argument("--port", type=int, default=8000)
     sub.add_parser("telegram-chat-id", help="show the chat id of who wrote to the bot")
+    backup = sub.add_parser("backup", help="copy the database into a folder, keep the newest")
+    backup.add_argument("--dir", required=True, type=Path, help="folder for the copies")
+    backup.add_argument("--keep", type=int, default=14, help="copies to keep (default 14)")
     args = parser.parse_args(argv)
 
     if args.command == "serve":
@@ -38,10 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "telegram-chat-id":
         return _telegram_chat_id()
 
+    if args.command in ("add-user", "backup") and not os.path.exists(args.db):
+        print(f"No database at {args.db}. Run `teacher init-db` first.", file=sys.stderr)
+        return 1
     if args.command == "add-user":
-        if not os.path.exists(args.db):
-            print(f"No database at {args.db}. Run `teacher init-db` first.", file=sys.stderr)
-            return 1
         args.username = args.username.strip()
         if not args.username:
             print("Username cannot be empty.", file=sys.stderr)
@@ -52,6 +56,13 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
+    if args.command == "backup":  # an exact copy: before any schema upgrade
+        try:
+            print(f"Backup: {db.backup(conn, args.dir, args.keep)}")
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 1
+        return 0
     db.init_db(conn)
     if args.command == "init-db":
         print(f"Database ready: {args.db}")
@@ -112,6 +123,13 @@ def _serve(args: argparse.Namespace) -> int:
         print("Telegram bot: configured (the log says if it could not start)")
     else:
         print("Telegram bot: off (TELEGRAM_BOT_TOKEN not set)")
+    if config.access_team_domain:
+        print(f"Cloudflare Access check: on ({config.access_team_domain})")
+    elif config.public_url:
+        print("WARNING: TEACHER_PUBLIC_URL is set but the Cloudflare Access check is off. "
+              "Set TEACHER_ACCESS_TEAM_DOMAIN and TEACHER_ACCESS_AUD.", file=sys.stderr)
+    else:
+        print("Cloudflare Access check: off (local use)")
     app = create_app(config, conn, runner, suggest, bot.running() if bot else None)
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True)
     conn.close()

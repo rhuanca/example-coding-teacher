@@ -38,6 +38,9 @@ uv run teacher serve                  # http://127.0.0.1:8000
 | `TEACHER_DAILY_LLM_CAP` | `12` | AI calls allowed per day, reviews and suggestions together (local midnight). |
 | `TEACHER_PARENT_NAME` | `Dad` | What the kid's pages call the parent. |
 | `TEACHER_INSECURE_COOKIES` | unset | `1` allows the login cookie over plain http. |
+| `TEACHER_PUBLIC_URL` | unset | `https://…` address; the app then answers only to that host. |
+| `TEACHER_ACCESS_TEAM_DOMAIN` | unset | Cloudflare Access team domain, bare. With the next one, every page needs a valid Access sign-in. |
+| `TEACHER_ACCESS_AUD` | unset | The Access application's AUD tag. |
 
 Set a monthly spend limit in the Anthropic Console as a backstop to the daily cap.
 
@@ -81,6 +84,11 @@ restart brings back the AI's drafts.
 | `TEACHER_PUBLIC_URL` | Optional, `https://…`. Adds an "Open in web" button. |
 
 Without these settings the app runs without the bot.
+
+## Deploy
+
+See [DEPLOY.md](DEPLOY.md): a systemd user service (`./deploy.sh`), nightly
+backups (`teacher backup`), and Cloudflare Tunnel + Access in front.
 
 ## Test
 

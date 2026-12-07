@@ -1,7 +1,9 @@
+import contextlib
 import os
 import sqlite3
 import tempfile
 import unittest
+from pathlib import Path
 
 from coding_teacher import db
 
@@ -100,6 +102,40 @@ class UsersTest(unittest.TestCase):
     def test_unknown_role_rejected(self):
         with self.assertRaises(sqlite3.IntegrityError):
             db.add_user(self.conn, "x", "admin", "h")
+
+
+
+class BackupTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        db.init_db(self.conn)
+        db.add_user(self.conn, "dad", "parent", "hash")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name) / "backups"
+
+    def test_copy_has_the_data(self):
+        target = db.backup(self.conn, self.folder, keep=14)
+        self.assertRegex(target.name, r"^teacher-\d{4}-\d{2}-\d{2}\.db$")
+        with contextlib.closing(sqlite3.connect(target)) as copy:
+            self.assertEqual(copy.execute("SELECT username FROM users").fetchone()[0], "dad")
+        self.assertEqual([p.name for p in self.folder.iterdir()], [target.name])
+
+    def test_keeps_only_the_newest(self):
+        self.folder.mkdir()
+        for day in ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"]:
+            (self.folder / f"teacher-{day}.db").write_bytes(b"old")
+        (self.folder / "notes.txt").write_text("not a backup")
+        target = db.backup(self.conn, self.folder, keep=2)
+        names = sorted(p.name for p in self.folder.iterdir())
+        self.assertEqual(names, sorted(["notes.txt", "teacher-2026-11-04.db", target.name]))
+
+    def test_same_day_replaces(self):
+        first = db.backup(self.conn, self.folder, keep=3)
+        second = db.backup(self.conn, self.folder, keep=3)
+        self.assertEqual(first, second)
+        self.assertEqual(len(list(self.folder.iterdir())), 1)
 
 
 if __name__ == "__main__":

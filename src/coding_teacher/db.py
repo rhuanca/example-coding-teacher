@@ -1,8 +1,12 @@
 """SQLite access through the stdlib sqlite3 module."""
 
+import contextlib
+import os
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime
 from importlib.resources import files
+from pathlib import Path
 
 # One file per schema version, applied in order. Each sets PRAGMA user_version.
 SCHEMA_FILES = ["schema.sql", "schema_2.sql"]
@@ -53,3 +57,21 @@ def get_user(conn: sqlite3.Connection, username: str) -> User | None:
         (username,),
     ).fetchone()
     return User(**row) if row else None
+
+
+def backup(conn: sqlite3.Connection, folder: Path, keep: int) -> Path:
+    """Copy the database to folder/teacher-YYYY-MM-DD.db (local date) and keep
+    only the newest `keep` copies. Safe while the app is running: SQLite's
+    online backup copies a consistent snapshot."""
+    if keep < 1:
+        raise ValueError("keep must be at least 1")
+    folder.mkdir(parents=True, exist_ok=True)
+    day = datetime.now().astimezone().date().isoformat()
+    target = folder / f"teacher-{day}.db"
+    partial = target.with_suffix(".db.partial")
+    with contextlib.closing(sqlite3.connect(partial)) as copy:
+        conn.backup(copy)
+    os.replace(partial, target)  # a half-written copy never has the final name
+    for old in sorted(folder.glob("teacher-????-??-??.db"))[:-keep]:  # date order
+        old.unlink()
+    return target

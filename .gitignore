@@ -6,3 +6,6 @@ __pycache__/
 # secrets (API key, bot token) live in an env file outside git
 *.env
 .env
+
+# private runbooks: real hostnames, team domain, AUD tag
+*.local.md

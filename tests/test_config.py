@@ -49,6 +49,31 @@ class ConfigTest(unittest.TestCase):
             Config.from_env({"TEACHER_SESSION_SECRET": SECRET,
                              "TEACHER_PUBLIC_URL": "http://teacher.example"})
 
+    def test_access_needs_both_settings(self):
+        for env in [{"TEACHER_ACCESS_TEAM_DOMAIN": "family.cloudflareaccess.com"},
+                    {"TEACHER_ACCESS_AUD": "abc"}]:
+            with self.subTest(env=env), self.assertRaises(ConfigError):
+                Config.from_env({"TEACHER_SESSION_SECRET": SECRET, **env})
+
+    def test_access_team_domain_must_be_bare(self):
+        for team in ["https://family.cloudflareaccess.com", ".family.cloudflareaccess.com",
+                     "family.cloudflareaccess.com/", "family", "fam ily.cloudflareaccess.com"]:
+            with self.subTest(team=team), self.assertRaises(ConfigError):
+                Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TEACHER_ACCESS_AUD": "a",
+                                 "TEACHER_ACCESS_TEAM_DOMAIN": team})
+
+    def test_access_settings(self):
+        config = Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TEACHER_ACCESS_AUD": "a1",
+                                  "TEACHER_ACCESS_TEAM_DOMAIN": "family.cloudflareaccess.com"})
+        self.assertEqual((config.access_team_domain, config.access_audience),
+                         ("family.cloudflareaccess.com", "a1"))
+
+    def test_allowed_hosts_follow_the_public_url(self):
+        self.assertIsNone(Config.from_env({"TEACHER_SESSION_SECRET": SECRET}).allowed_hosts)
+        config = Config.from_env({"TEACHER_SESSION_SECRET": SECRET,
+                                  "TEACHER_PUBLIC_URL": "https://teacher.example.com"})
+        self.assertEqual(config.allowed_hosts, ["teacher.example.com", "127.0.0.1", "localhost"])
+
     def test_bad_cap(self):
         with self.assertRaises(ConfigError):
             Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TEACHER_DAILY_LLM_CAP": "lots"})

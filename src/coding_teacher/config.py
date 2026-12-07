@@ -1,7 +1,9 @@
 """Settings, read once from the environment at startup."""
 
 import os
+import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 
 class ConfigError(Exception):
@@ -22,8 +24,20 @@ class Config:
     # Telegram is optional: both set, or neither.
     telegram_token: str | None = None
     telegram_parent_chat_id: int | None = None
-    # Public address of the web app, for "Open in web" links in Telegram.
+    # Public address of the web app, for "Open in web" links in Telegram. When
+    # set, requests must also be addressed to its host (or to this machine).
     public_url: str | None = None
+    # Cloudflare Access: both set, or neither. When set, every request must
+    # carry a valid Access assertion for this application.
+    access_team_domain: str | None = None  # bare, such as myteam.cloudflareaccess.com
+    access_audience: str | None = None  # the application's AUD tag
+
+    @property
+    def allowed_hosts(self) -> list[str] | None:
+        """Hosts the app answers to, or None for any (local development)."""
+        if not self.public_url:
+            return None
+        return [urlsplit(self.public_url).hostname, "127.0.0.1", "localhost"]
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "Config":
@@ -56,6 +70,15 @@ class Config:
         public_url = (env.get("TEACHER_PUBLIC_URL") or "").rstrip("/") or None
         if public_url and not public_url.startswith("https://"):
             raise ConfigError("TEACHER_PUBLIC_URL must start with https://")
+        team = (env.get("TEACHER_ACCESS_TEAM_DOMAIN") or "").strip() or None
+        audience = (env.get("TEACHER_ACCESS_AUD") or "").strip() or None
+        if bool(team) != bool(audience):
+            raise ConfigError("Set both TEACHER_ACCESS_TEAM_DOMAIN and TEACHER_ACCESS_AUD, or "
+                              "neither: half of the pair would lock everyone out.")
+        if team and not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", team):
+            raise ConfigError("TEACHER_ACCESS_TEAM_DOMAIN must be the bare team domain, such as "
+                              "myteam.cloudflareaccess.com (no https://, no dots at the ends, "
+                              "no slash).")
         return cls(
             db_path=env.get("TEACHER_DB", "teacher.db"),
             session_secret=secret,
@@ -67,4 +90,6 @@ class Config:
             telegram_token=token,
             telegram_parent_chat_id=chat_id,
             public_url=public_url,
+            access_team_domain=team,
+            access_audience=audience,
         )
