@@ -173,7 +173,9 @@ def llm_calls_today(conn: sqlite3.Connection) -> int:
 def create_exercise(conn: sqlite3.Connection, title: str, body: str, source: str = "pasted") -> int:
     with conn:
         cur = conn.execute(
-            "INSERT INTO exercises (title, body_md, source) VALUES (?, ?, ?)",
+            # The local date: kid_today compares with the family's day, not UTC's.
+            "INSERT INTO exercises (title, body_md, source, assigned_on) "
+            "VALUES (?, ?, ?, date('now', 'localtime'))",
             (title.strip(), body.strip(), source),
         )
     return cur.lastrowid
@@ -381,7 +383,8 @@ def add_draft(conn: sqlite3.Connection, draft_id: int, title: str | None = None,
     draft = get_open_draft(conn, draft_id)
     with conn:  # one transaction: a draft becomes exactly one exercise
         exercise_id = conn.execute(
-            "INSERT INTO exercises (title, body_md, source) VALUES (?, ?, 'ai')",
+            "INSERT INTO exercises (title, body_md, source, assigned_on) "
+            "VALUES (?, ?, 'ai', date('now', 'localtime'))",
             ((title or draft.title).strip(), (body or draft.body_md).strip()),
         ).lastrowid
         conn.execute("UPDATE exercise_drafts SET status = 'added', exercise_id = ? WHERE id = ?",
