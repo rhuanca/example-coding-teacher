@@ -63,6 +63,9 @@ caption h2 { display: inline; margin-right: 0.75rem; }
 .small { font-size: 1rem; color: var(--muted); }
 
 .task { white-space: pre-wrap; }
+.task-line { margin: 0; padding-left: 1.6em; text-indent: -1.6em; }
+.task-code { margin: 0.2rem 0 0.2rem 1.6em; padding: 0.2rem 0.6rem; background: var(--soft); }
+.task-text .gap { height: 0.8rem; }
 
 .message .change { border-left: 4px solid var(--accent); padding-left: 1rem; margin: 0 0 1rem; }
 .change-number { font-weight: 600; margin: 0; color: var(--accent); }
@@ -97,6 +100,8 @@ table { width: 100%; border-collapse: collapse; font-size: 1rem; }
 th, td { text-align: left; padding: 0.4rem 0.3rem; border-bottom: 1px solid var(--line); }
 ul.plain { list-style: none; padding: 0; }
 .suggestion { border-top: 1px solid var(--line); padding-top: 0.5rem; }
+form.draft { border-bottom: 1px solid var(--line); padding-bottom: 1.2rem; margin-bottom: 1rem; }
+form.draft button + button { margin-left: 0.6rem; }
 .actions form { margin-bottom: 0.5rem; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

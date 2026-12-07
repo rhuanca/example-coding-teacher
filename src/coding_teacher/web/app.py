@@ -24,6 +24,7 @@ from coding_teacher.core import (
     is_final_submission,
 )
 from coding_teacher.passwords import hash_password, verify_password
+from coding_teacher.reviewer import AIFailed
 from coding_teacher.runner import ReviewRunner
 from coding_teacher.web.auth import (
     LoginThrottle,
@@ -68,6 +69,7 @@ def create_app(
     config: Config,
     conn: sqlite3.Connection,
     runner: ReviewRunner,
+    suggest: service.Suggest,
     bot: AbstractAsyncContextManager | None = None,
 ) -> FastAPI:
     """`bot`, if given, runs (Telegram polling) for as long as the app runs."""
@@ -224,7 +226,40 @@ def create_app(
             reviewing=any(e.status is Status.REVIEWING for e in exercises),
             calls_today=service.llm_calls_today(conn),
             cap=config.daily_llm_cap,
+            drafts=service.open_drafts(conn),
         )
+
+    @app.post("/parent/drafts", dependencies=[parent_only])
+    async def parent_suggest(request: Request, form: FormData = form_dep):
+        try:
+            drafts = await suggest(str(form.get("topic", "")).strip())
+        except AIFailed as e:
+            return redirect("/parent#notice", request, str(e), "problem")
+        return redirect("/parent#notice", request,
+                        f"The AI suggested {len(drafts)} exercises. Read them below.")
+
+    @app.post("/parent/drafts/{draft_id}/add", dependencies=[parent_only])
+    async def parent_add_draft(request: Request, draft_id: int, form: FormData = form_dep):
+        title = str(form.get("title", "")).strip()
+        body = str(form.get("body", "")).strip()
+        if not title or not body:
+            return redirect("/parent#notice", request,
+                            "Write a title and the task text.", "problem")
+        try:
+            service.add_draft(conn, draft_id, title, body)
+        except service.NotFound:
+            return redirect("/parent#notice", request, "That suggestion was already added or discarded.",
+                            "problem")
+        return redirect("/parent#notice", request, f'Added "{title}". The kid can see it now.')
+
+    @app.post("/parent/drafts/{draft_id}/discard", dependencies=parent_post)
+    async def parent_discard_draft(request: Request, draft_id: int):
+        try:
+            draft = service.discard_draft(conn, draft_id)
+        except service.NotFound:
+            return redirect("/parent#notice", request, "That suggestion was already added or discarded.",
+                            "problem")
+        return redirect("/parent#notice", request, f'Discarded "{draft.title}".')
 
     @app.post("/parent/exercises", dependencies=[parent_only])
     async def parent_add_exercise(request: Request, form: FormData = form_dep):

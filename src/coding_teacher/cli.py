@@ -5,6 +5,7 @@ There is no signup page; users exist only if they are added here.
 
 import argparse
 import contextlib
+import functools
 import getpass
 import os
 import sqlite3
@@ -78,8 +79,10 @@ def _serve(args: argparse.Namespace) -> int:
 
     import uvicorn
 
+    from coding_teacher import service
     from coding_teacher.bot import ParentBot
     from coding_teacher.config import Config, ConfigError
+    from coding_teacher.generator import make_generate_fn
     from coding_teacher.reviewer import make_review_fn
     from coding_teacher.runner import ReviewRunner
     from coding_teacher.web.app import create_app
@@ -99,14 +102,17 @@ def _serve(args: argparse.Namespace) -> int:
     db.init_db(conn)
     runner = ReviewRunner(conn, make_review_fn(config.review_model), config.review_model,
                           config.daily_llm_cap)
+    suggest = functools.partial(service.suggest_exercises, conn,
+                                make_generate_fn(config.generate_model), config.generate_model,
+                                config.daily_llm_cap)
     bot = None
     if config.telegram_token:
-        bot = ParentBot.create(config, conn, runner)
+        bot = ParentBot.create(config, conn, runner, suggest)
         runner.on_change = bot.exercise_changed
         print("Telegram bot: configured (the log says if it could not start)")
     else:
         print("Telegram bot: off (TELEGRAM_BOT_TOKEN not set)")
-    app = create_app(config, conn, runner, bot.running() if bot else None)
+    app = create_app(config, conn, runner, suggest, bot.running() if bot else None)
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True)
     conn.close()
     return 0

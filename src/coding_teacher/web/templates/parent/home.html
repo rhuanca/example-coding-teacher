@@ -20,7 +20,48 @@
     <p>Nothing needs you now.</p>
   {% endif %}
   {% if reviewing %}<p class="small">The AI is reviewing. This page checks again every 30 seconds.</p>{% endif %}
-  <p class="small">AI reviews today: {{ calls_today }} of {{ cap }}.</p>
+  <p class="small">AI used today: {{ calls_today }} of {{ cap }}.</p>
+</section>
+
+<section class="card" id="suggestions">
+  <h2>Suggested by the AI</h2>
+  {% if drafts|length > 1 %}
+  <p class="small">Add or discard one suggestion at a time. Changes typed in another one are not kept.</p>
+  {% endif %}
+  {% for d in drafts %}
+  <form method="post" action="/parent/drafts/{{ d.id }}/add" class="draft">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <h3>Suggestion {{ loop.index }} of {{ drafts|length }}</h3>
+    <p class="small task">Why (only you see this): {{ d.note }}</p>
+    <label for="draft-title-{{ d.id }}">Title</label>
+    <input id="draft-title-{{ d.id }}" name="title" value="{{ d.title }}" required>
+    <label for="draft-body-{{ d.id }}">Task, as the kid will read it</label>
+    <textarea id="draft-body-{{ d.id }}" name="body" required
+      rows="{{ d.body_md.splitlines()|length + d.body_md|length // 70 + 1 }}">{{ d.body_md }}</textarea>
+    <p class="small">Check the expected output before you add it. The AI can get it wrong.</p>
+    <button type="submit" class="primary" data-sending="Adding…">Add for the kid</button>
+    <button type="submit" formaction="/parent/drafts/{{ d.id }}/discard" formnovalidate
+      data-sending="Discarding…">Discard</button>
+  </form>
+  {% else %}
+  <p>No suggestions waiting.</p>
+  {% endfor %}
+
+  <form method="post" action="/parent/drafts">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label for="topic">Topic (optional)</label>
+    <input id="topic" name="topic" placeholder="For example: lists, or loops with if">
+    <p class="small">The AI looks at past exercises and your recent messages to the kid,
+      and writes 2 new exercises. Nothing reaches the kid until you add it.</p>
+    {% if calls_today < cap %}
+    <p class="small">Uses 1 AI call. {{ cap - calls_today }} left today (reviews use them too).</p>
+    <button type="submit" data-sending="Asking the AI… this can take up to a minute">
+      {%- if drafts %}Suggest 2 more{% else %}Suggest 2 exercises{% endif -%}
+    </button>
+    {% else %}
+    <p class="notice problem">No AI calls left today. Try again tomorrow.</p>
+    {% endif %}
+  </form>
 </section>
 
 <section class="card">

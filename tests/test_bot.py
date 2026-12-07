@@ -16,7 +16,14 @@ from coding_teacher.bot import (
 from coding_teacher.config import Config
 from coding_teacher.core import Status
 from coding_teacher.runner import ReviewRunner
-from tests.support import FakeReviewer, ReviewFailed, memory_db
+from tests.support import (
+    AIFailed,
+    FakeGenerator,
+    FakeReviewer,
+    ReviewFailed,
+    make_suggest,
+    memory_db,
+)
 
 PARENT = 1001
 STRANGER = 666
@@ -113,8 +120,10 @@ class BotTestCase(unittest.IsolatedAsyncioTestCase):
         self.runner = ReviewRunner(self.conn, self.reviewer, "m", daily_cap=5)
         self.runner.retry_seconds = 0
         self.telegram = FakeTelegram()
+        self.generator = FakeGenerator()
         self.bot = ParentBot(self.conn, self.runner, self.telegram, PARENT, "Dad",
-                             public_url="https://teacher.example")
+                             public_url="https://teacher.example",
+                             suggest=make_suggest(self.conn, self.generator, daily_cap=5))
         self.runner.on_change = self.bot.exercise_changed
         self.ex = service.create_exercise(self.conn, "Sum", "Add numbers.")
 
@@ -423,6 +432,72 @@ class TodayTest(BotTestCase):
         self.assertIn("Review ready: Sum", self.telegram.messages()[-1])
 
 
+class SuggestionTest(BotTestCase):
+    async def new(self, text="/new"):
+        message = FakeMessage(text)
+        await self.bot.on_new(update(message=message), None)
+        return message
+
+    async def press_draft(self, action, draft_id, chat_id=PARENT):
+        query = FakeQuery(Press(action, draft_id, 0).data(), "", self.telegram)
+        await self.bot.on_button(update(chat_id, query=query), None)
+        return query
+
+    async def test_new_shows_typing_then_two_suggestions(self):
+        await self.new("/new loops with if")
+        self.assertEqual(self.generator.calls[0][2], "loops with if")
+        self.assertEqual(self.telegram.kinds()[0], "typing")
+        texts = self.telegram.messages()
+        self.assertTrue(texts[0].startswith("Suggestion 1 of 2: Count evens 1"))
+        self.assertIn("Why (only you see this): Practises loops (1).", texts[0])
+        self.assertEqual(labels(self.telegram.last_markup()),
+                         ["Add for the kid", "Discard", "Edit in web"])
+
+    async def test_failure_is_told(self):
+        self.generator.fail_with = AIFailed("The AI service is busy.")
+        message = await self.new()
+        self.assertEqual(message.replies, ["The AI service is busy."])
+
+    async def test_add_and_discard(self):
+        await self.new()
+        first, second = service.open_drafts(self.conn)
+        query = await self.press_draft("draft_add", first.id)
+        self.assertEqual(query.answers, ["Added."])
+        self.assertTrue(query.markup_removed)
+        self.assertEqual(service.list_exercises(self.conn)[0].title, "Count evens 1")
+        query = await self.press_draft("draft_drop", second.id)
+        self.assertEqual(query.edited_text, "Discarded: Longest word 1")
+        self.assertEqual(service.open_drafts(self.conn), [])
+
+    async def test_used_suggestion_does_nothing(self):
+        await self.new()
+        draft = service.open_drafts(self.conn)[0]
+        service.add_draft(self.conn, draft.id, "Edited on the web", "text")
+        for action in ("draft_add", "draft_drop"):
+            query = await self.press_draft(action, draft.id)
+            self.assertEqual(query.answers, ["This suggestion was already added or discarded."])
+        titles = [e.title for e in service.list_exercises(self.conn)]
+        self.assertEqual(titles, ["Edited on the web", "Sum"], "added once, from the web")
+
+    async def test_strangers_cannot_ask_or_add(self):
+        message = FakeMessage("/new")
+        await self.bot.on_new(update(STRANGER, message=message), None)
+        self.assertEqual((message.replies, self.generator.calls), ([], []))
+        await self.new()
+        draft = service.open_drafts(self.conn)[0]
+        query = await self.press_draft("draft_add", draft.id, chat_id=STRANGER)
+        self.assertEqual(query.answers, [])
+        self.assertEqual([e.title for e in service.list_exercises(self.conn)], ["Sum"])
+
+    async def test_today_mentions_and_resends_waiting_suggestions(self):
+        await self.new()
+        before = len(self.telegram.messages())
+        message = FakeMessage("/today")
+        await self.bot.on_today(update(message=message), None)
+        self.assertIn("AI suggestions waiting for you: 2", message.replies[0])
+        self.assertEqual(len(self.telegram.messages()), before + 2)
+
+
 class StartupTest(unittest.IsolatedAsyncioTestCase):
     async def test_web_app_keeps_running_when_telegram_fails(self):
         class BrokenApplication:
@@ -478,7 +553,8 @@ class CredentialTest(unittest.TestCase):
                         telegram_token=DUMMY_TOKEN, telegram_parent_chat_id=PARENT)
         conn = memory_db()
         self.addCleanup(conn.close)
-        parent_bot = ParentBot.create(config, conn, ReviewRunner(conn, FakeReviewer(), "m", 5))
+        parent_bot = ParentBot.create(config, conn, ReviewRunner(conn, FakeReviewer(), "m", 5),
+                                      make_suggest(conn, FakeGenerator()))
         self.assertEqual(parent_bot.application.bot.base_url, TELEGRAM_API + DUMMY_TOKEN)
 
     def test_setup_command_uses_it(self):

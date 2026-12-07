@@ -11,10 +11,23 @@ from dataclasses import asdict, dataclass
 
 from coding_teacher import core
 from coding_teacher.core import Event, Status
-from coding_teacher.reviewer import Review, ReviewFailed
+from coding_teacher.generator import Generated
+from coding_teacher.reviewer import AIFailed, Review, ReviewFailed
 
 # (exercise text, code, round, earlier messages to the kid) -> Review
 ReviewFn = Callable[[str, str, int, list[str]], Awaitable[Review]]
+# (past exercise titles, recent messages to the kid, topic) -> Generated
+GenerateFn = Callable[[list[str], list[str], str], Awaitable[Generated]]
+
+# suggest_exercises with everything but the topic filled in (web and bot share it)
+Suggest = Callable[[str], Awaitable[list["Draft"]]]
+
+MAX_TOPIC = 300
+BUSY_MESSAGE = "The AI is already writing suggestions. Wait a moment, then reload."
+_suggesting = False  # one suggestion request at a time (a second one would cost a call)
+
+PAST_TITLES = 30  # how much history the AI sees when it suggests exercises
+RECENT_MESSAGES = 8
 
 # What the parent sees for each step, on the web pages and in Telegram.
 PARENT_LABELS = {
@@ -27,6 +40,7 @@ PARENT_LABELS = {
 }
 
 DAILY_CAP_MESSAGE = "The daily limit of AI reviews is reached. Try again tomorrow."
+SUGGEST_CAP_MESSAGE = "The daily limit of AI calls is reached. Try again tomorrow."
 
 
 class NotFound(Exception):
@@ -58,6 +72,16 @@ class StoredReview:
     parent_summary: str | None
     suggestions: list[dict]
     error: str | None
+
+
+@dataclass(frozen=True)
+class Draft:
+    """An exercise the AI suggested. The parent adds it (maybe edited) or discards it."""
+
+    id: int
+    title: str
+    body_md: str
+    note: str
 
 
 @dataclass(frozen=True)
@@ -284,6 +308,92 @@ async def run_review(
             ),
         )
         _move(conn, get_exercise(conn, exercise_id), Event.REVIEW_READY)
+
+
+# ---------- AI suggestions for new exercises ----------
+
+
+def open_drafts(conn: sqlite3.Connection) -> list[Draft]:
+    rows = conn.execute(
+        "SELECT id, title, body_md, note FROM exercise_drafts WHERE status = 'open' ORDER BY id"
+    ).fetchall()
+    return [Draft(**r) for r in rows]
+
+
+def get_open_draft(conn: sqlite3.Connection, draft_id: int) -> Draft:
+    row = conn.execute(
+        "SELECT id, title, body_md, note FROM exercise_drafts WHERE id = ? AND status = 'open'",
+        (draft_id,),
+    ).fetchone()
+    if row is None:
+        raise NotFound(draft_id)
+    return Draft(**row)
+
+
+def suggestion_inputs(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
+    """What the AI sees: recent exercise titles and recent changes asked of the kid."""
+    titles = [r[0] for r in conn.execute(
+        "SELECT title FROM exercises ORDER BY id DESC LIMIT ?", (PAST_TITLES,))]
+    messages = []
+    for (texts,) in conn.execute("SELECT message_to_kid FROM feedback ORDER BY id DESC LIMIT ?",
+                                 (RECENT_MESSAGES,)):
+        messages.extend(json.loads(texts))
+    return titles, messages[:RECENT_MESSAGES]
+
+
+async def suggest_exercises(conn: sqlite3.Connection, generate_fn: GenerateFn, model: str,
+                            daily_cap: int, topic: str = "") -> list[Draft]:
+    """Ask the AI for two exercises and keep them as open drafts. Raises AIFailed."""
+    global _suggesting
+    # No await between the checks and the flag, so two requests cannot both pass.
+    if _suggesting:
+        raise AIFailed(BUSY_MESSAGE)
+    if not core.can_call_llm(llm_calls_today(conn), daily_cap):
+        raise AIFailed(SUGGEST_CAP_MESSAGE)
+    titles, messages = suggestion_inputs(conn)
+    with conn:  # counted before the call, like reviews
+        call_id = conn.execute(
+            "INSERT INTO llm_calls (kind, model) VALUES ('generate', ?)", (model,)
+        ).lastrowid
+    _suggesting = True
+    try:
+        generated = await generate_fn(titles, messages, topic.strip()[:MAX_TOPIC])
+    finally:
+        _suggesting = False
+    with conn:
+        conn.execute(
+            "UPDATE llm_calls SET model = ?, input_tokens = ?, output_tokens = ? WHERE id = ?",
+            (generated.model, generated.input_tokens, generated.output_tokens, call_id),
+        )
+        ids = [
+            conn.execute(
+                "INSERT INTO exercise_drafts (title, body_md, note, model) VALUES (?, ?, ?, ?)",
+                (d.title.strip(), d.body.strip(), d.note.strip(), generated.model),
+            ).lastrowid
+            for d in (generated.first, generated.second)
+        ]
+    return [get_open_draft(conn, i) for i in ids]
+
+
+def add_draft(conn: sqlite3.Connection, draft_id: int, title: str | None = None,
+              body: str | None = None) -> int:
+    """Turn an open draft into an exercise for the kid, with the parent's edits if any."""
+    draft = get_open_draft(conn, draft_id)
+    with conn:  # one transaction: a draft becomes exactly one exercise
+        exercise_id = conn.execute(
+            "INSERT INTO exercises (title, body_md, source) VALUES (?, ?, 'ai')",
+            ((title or draft.title).strip(), (body or draft.body_md).strip()),
+        ).lastrowid
+        conn.execute("UPDATE exercise_drafts SET status = 'added', exercise_id = ? WHERE id = ?",
+                     (exercise_id, draft_id))
+    return exercise_id
+
+
+def discard_draft(conn: sqlite3.Connection, draft_id: int) -> Draft:
+    draft = get_open_draft(conn, draft_id)
+    with conn:
+        conn.execute("UPDATE exercise_drafts SET status = 'discarded' WHERE id = ?", (draft_id,))
+    return draft
 
 
 def exercises_needing_review(conn: sqlite3.Connection) -> list[int]:

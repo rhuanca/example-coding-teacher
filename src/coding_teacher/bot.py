@@ -2,7 +2,7 @@
 
 Pushes "review ready" messages (the kid's code as a .py file, then the AI's two
 suggestions with buttons), lets the parent send, edit, drop, ask again or mark
-done, and answers /today. It talks only to the parent; everything else is
+done, answers /today, and /new asks the AI for two new exercises. It talks only to the parent; everything else is
 ignored. Messages are plain text: no Markdown, so code and AI text need no
 escaping.
 
@@ -32,6 +32,7 @@ from telegram.ext import (
 from coding_teacher import core, service
 from coding_teacher.config import Config
 from coding_teacher.core import MAX_ROUNDS, Status
+from coding_teacher.reviewer import AIFailed
 from coding_teacher.runner import ReviewRunner
 
 log = logging.getLogger(__name__)
@@ -47,7 +48,8 @@ HELP = (
     "the two changes the AI suggests.\n\n"
     '"Why" is only for you. "Kid reads" is exactly what the kid sees, under "Message from '
     '{parent_name}". Edit or drop a change, then press Send.\n\n'
-    "/today lists today's exercises.\n/cancel stops an edit and keeps the text."
+    "/today lists today's exercises.\n/cancel stops an edit and keeps the text.\n"
+    "/new asks the AI for 2 new exercises. Add a topic if you like: /new lists"
 )
 
 
@@ -60,8 +62,8 @@ def telegram_bot(token: str) -> ExtBot:
 class Press:
     """What a button press asks for. Encoded in the button's callback data."""
 
-    action: str  # send | edit | drop | again | done | done_yes
-    exercise_id: int
+    action: str  # send | edit | drop | again | done | done_yes | draft_add | draft_drop
+    exercise_id: int  # for draft_add and draft_drop: the draft's id
     review_id: int
     n: int = 0  # which change (1 or 2), for edit and drop
 
@@ -149,8 +151,10 @@ def review_buttons(exercise: service.Exercise, review_id: int, drafts: list[str]
 
 class ParentBot:
     def __init__(self, conn: sqlite3.Connection, runner: ReviewRunner, bot, chat_id: int,
-                 parent_name: str, public_url: str | None = None):
+                 parent_name: str, public_url: str | None = None,
+                 suggest: service.Suggest | None = None):
         self.conn = conn
+        self.suggest = suggest
         self.runner = runner
         self.bot = bot
         self.chat_id = chat_id
@@ -165,16 +169,18 @@ class ParentBot:
         self.application = None
 
     @classmethod
-    def create(cls, config: Config, conn: sqlite3.Connection, runner: ReviewRunner) -> "ParentBot":
+    def create(cls, config: Config, conn: sqlite3.Connection, runner: ReviewRunner,
+               suggest: service.Suggest) -> "ParentBot":
         application = ApplicationBuilder().bot(telegram_bot(config.telegram_token)).build()
         self = cls(conn, runner, application.bot, config.telegram_parent_chat_id,
-                   config.parent_name, config.public_url)
+                   config.parent_name, config.public_url, suggest)
         self.application = application
         only_parent = filters.Chat(chat_id=self.chat_id) & filters.User(user_id=self.chat_id)
         application.add_handler(CommandHandler(["start", "help"], self.on_help,
                                                filters=only_parent))
         application.add_handler(CommandHandler("today", self.on_today, filters=only_parent))
         application.add_handler(CommandHandler("cancel", self.on_cancel, filters=only_parent))
+        application.add_handler(CommandHandler("new", self.on_new, filters=only_parent))
         application.add_handler(CallbackQueryHandler(self.on_button))  # checked inside
         application.add_handler(MessageHandler(only_parent & filters.TEXT & ~filters.COMMAND,
                                                self.on_text))
@@ -265,10 +271,8 @@ class ParentBot:
         if not self._from_parent(update):
             return
         exercises = service.kid_today(self.conn)
-        if not exercises:
-            await update.message.reply_text("No exercises today.")
-            return
-        lines = []
+        drafts = service.open_drafts(self.conn)
+        lines = [] if exercises else ["No exercises today. /new asks the AI for some."]
         for e in exercises:
             step = service.PARENT_LABELS[e.status]
             if 0 < e.round <= MAX_ROUNDS:
@@ -277,10 +281,43 @@ class ParentBot:
                 feedback = service.feedback_for(self.conn, e.id)
                 step += " · sent, seen" if feedback and feedback[-1].seen else " · sent, not seen yet"
             lines.append(f"- {e.title}: {step}")
+        if drafts:
+            lines.append(f"- AI suggestions waiting for you: {len(drafts)}")
         await update.message.reply_text(_fit("\n".join(lines)))
         for e in exercises:  # bring back the reviews that wait for the parent
             if e.status is Status.AWAITING_PARENT:
                 await self.send_review(e, with_code=False)
+        for i, d in enumerate(drafts, 1):
+            await self.send_draft(d, i, len(drafts))
+
+    async def on_new(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._from_parent(update):
+            return
+        if self.suggest is None:
+            await update.message.reply_text("Suggestions are not set up.")
+            return
+        topic = (update.message.text or "").partition(" ")[2].strip()
+        async with typing(self.bot, self.chat_id):  # the AI can take up to a minute
+            try:
+                drafts = await self.suggest(topic)
+            except AIFailed as e:
+                await update.message.reply_text(str(e))
+                return
+        for i, d in enumerate(drafts, 1):
+            await self.send_draft(d, i, len(drafts))
+
+    async def send_draft(self, draft: service.Draft, n: int, count: int) -> None:
+        text = (f"Suggestion {n} of {count}: {draft.title}\n\n{draft.body_md}\n\n"
+                f"Why (only you see this): {draft.note}")
+        row = [
+            InlineKeyboardButton("Add for the kid", callback_data=Press("draft_add", draft.id,
+                                                                        0).data()),
+            InlineKeyboardButton("Discard", callback_data=Press("draft_drop", draft.id, 0).data()),
+        ]
+        rows = [row]
+        if self.public_url:
+            rows.append([InlineKeyboardButton("Edit in web", url=f"{self.public_url}/parent#suggestions")])
+        await self.bot.send_message(self.chat_id, _fit(text), reply_markup=InlineKeyboardMarkup(rows))
 
     async def on_cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._from_parent(update):
@@ -332,6 +369,8 @@ class ParentBot:
             "again": self._press_again,
             "done": self._press_done,
             "done_yes": self._press_done_yes,
+            "draft_add": self._press_draft_add,
+            "draft_drop": self._press_draft_drop,
         }
         if press is None or press.action not in actions:
             await query.answer("This button does not work any more.")
@@ -432,6 +471,31 @@ class ParentBot:
         service.mark_done(self.conn, exercise.id)
         await query.answer("Marked as done.")
         await query.edit_message_text(f"Marked as done: {exercise.title}")
+
+    async def _press_draft_add(self, query, press: Press) -> None:
+        try:
+            draft = service.get_open_draft(self.conn, press.exercise_id)
+            service.add_draft(self.conn, draft.id)
+        except service.NotFound:
+            await self._draft_gone(query)
+            return
+        await query.answer("Added.")
+        await query.edit_message_reply_markup(None)
+        await self.bot.send_message(self.chat_id, f'Added "{draft.title}". The kid can see it now.')
+
+    async def _press_draft_drop(self, query, press: Press) -> None:
+        try:
+            draft = service.discard_draft(self.conn, press.exercise_id)
+        except service.NotFound:
+            await self._draft_gone(query)
+            return
+        await query.answer("Discarded.")
+        await query.edit_message_text(f"Discarded: {draft.title}")
+
+    async def _draft_gone(self, query) -> None:
+        await query.answer("This suggestion was already added or discarded.")
+        with contextlib.suppress(Exception):
+            await query.edit_message_reply_markup(None)
 
     # ---------- checks ----------
 

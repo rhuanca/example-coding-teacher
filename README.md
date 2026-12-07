@@ -34,11 +34,21 @@ uv run teacher serve                  # http://127.0.0.1:8000
 | `ANTHROPIC_API_KEY` | (required) | Claude API key. |
 | `TEACHER_DB` | `teacher.db` | SQLite file (or `--db`). |
 | `TEACHER_REVIEW_MODEL` | `claude-opus-5-5` | Model for reviews. |
-| `TEACHER_DAILY_LLM_CAP` | `12` | AI reviews allowed per day (local midnight). |
+| `TEACHER_GENERATE_MODEL` | `claude-sonnet-5-5` | Model for exercise suggestions. |
+| `TEACHER_DAILY_LLM_CAP` | `12` | AI calls allowed per day, reviews and suggestions together (local midnight). |
 | `TEACHER_PARENT_NAME` | `Dad` | What the kid's pages call the parent. |
 | `TEACHER_INSECURE_COOKIES` | unset | `1` allows the login cookie over plain http. |
 
 Set a monthly spend limit in the Anthropic Console as a backstop to the daily cap.
+
+## Exercise suggestions
+
+On the parent page, "Suggest 2 exercises" (with an optional topic) asks the AI
+for two new exercises. It sees past exercise titles and your recent messages to
+the kid, so it practises what the kid was asked to fix and does not repeat
+itself. Suggestions wait under "Suggested by the AI" until you edit and add
+them, or discard them; nothing reaches the kid before that. In Telegram,
+`/new` (or `/new lists`) does the same, with Add and Discard buttons.
 
 ## Telegram (optional)
 
@@ -46,7 +56,8 @@ The bot sends the parent each review when it is ready (the kid's code as a
 `.py` file, then the two suggestions) with buttons: Send, Edit, Drop / Bring
 back, Ask the AI again, Mark as done. It also says when a review failed and
 when the kid sent the final version. `/today` lists the day's exercises and
-re-sends reviews that wait for you; `/cancel` stops an edit. It answers only
+re-sends reviews and suggestions that wait for you; `/cancel` stops an edit;
+`/new` asks the AI for two new exercises. It answers only
 you, in your private chat with it, and ignores everyone else.
 
 What you see is what the kid gets: a button pressed on an older copy of a

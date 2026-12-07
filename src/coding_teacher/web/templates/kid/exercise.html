@@ -25,7 +25,14 @@
 
 <section class="card">
   <h2>Your task</h2>
-  <div class="task">{{ exercise.body_md }}</div>
+  {# Lines indented with 4 spaces are code or output: shown in the code font. #}
+  <div class="task-text">
+  {%- for line in exercise.body_md.splitlines() %}
+    {%- if line.startswith("    ") %}<pre class="code task-code">{{ line[4:] }}</pre>
+    {%- elif line.strip() %}<p class="task-line">{{ line }}</p>
+    {%- else %}<div class="gap"></div>{% endif %}
+  {%- endfor %}
+  </div>
 </section>
 
 {% if exercise.status == Status.FEEDBACK_SENT and latest %}

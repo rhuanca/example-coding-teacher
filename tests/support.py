@@ -1,7 +1,10 @@
-"""Shared test helpers: an in-memory database and a fake reviewer."""
+"""Shared test helpers: an in-memory database, a fake reviewer and a fake generator."""
 
-from coding_teacher import db
-from coding_teacher.reviewer import Review, ReviewFailed, Suggestion
+import functools
+
+from coding_teacher import db, service
+from coding_teacher.generator import Generated, Idea
+from coding_teacher.reviewer import AIFailed, Review, ReviewFailed, Suggestion
 
 
 def memory_db():
@@ -35,4 +38,31 @@ class FakeReviewer:
         return make_review(len(self.calls))
 
 
-__all__ = ["FakeReviewer", "ReviewFailed", "make_review", "memory_db"]
+class FakeGenerator:
+    """Async stand-in for generator.generate_exercises. Records every call."""
+
+    def __init__(self, fail_with: Exception | None = None):
+        self.calls: list[tuple] = []
+        self.fail_with = fail_with
+
+    async def __call__(self, past_titles, recent_messages, topic):
+        self.calls.append((past_titles, recent_messages, topic))
+        if self.fail_with is not None:
+            raise self.fail_with
+        n = len(self.calls)
+        return Generated(
+            Idea(f"Count evens {n}", f"Write a function called count_even ({n}).",
+                  f"Practises loops ({n})."),
+            Idea(f"Longest word {n}", f"Write a function called longest ({n}).",
+                  f"Practises lists ({n})."),
+            "fake-sonnet", 300, 200,
+        )
+
+
+def make_suggest(conn, generator, daily_cap: int = 12):
+    """What cli.py builds: suggest(topic) -> drafts."""
+    return functools.partial(service.suggest_exercises, conn, generator, "m", daily_cap)
+
+
+__all__ = ["AIFailed", "FakeGenerator", "FakeReviewer", "ReviewFailed", "make_review",
+           "make_suggest", "memory_db"]

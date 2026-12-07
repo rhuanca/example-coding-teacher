@@ -17,8 +17,20 @@ class InitDbTest(unittest.TestCase):
             r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
         self.assertEqual(
-            names, {"users", "exercises", "submissions", "reviews", "feedback", "llm_calls"}
+            names, {"users", "exercises", "submissions", "reviews", "feedback", "llm_calls",
+                    "exercise_drafts"}
         )
+
+    def test_upgrades_a_version_1_database_and_keeps_its_data(self):
+        from importlib.resources import files
+
+        self.conn.executescript(files("coding_teacher").joinpath("schema.sql").read_text())
+        self.conn.execute("INSERT INTO exercises (title, body_md, source) VALUES ('T', 'B', 'pasted')")
+        self.conn.commit()
+        db.init_db(self.conn)
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(self.conn.execute("SELECT title FROM exercises").fetchone()[0], "T")
+        self.conn.execute("SELECT * FROM exercise_drafts").fetchall()
 
     def test_is_safe_to_run_twice(self):
         db.init_db(self.conn)

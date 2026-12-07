@@ -13,6 +13,7 @@ class Config:
     db_path: str
     session_secret: str
     review_model: str = "claude-opus-5-5"
+    generate_model: str = "claude-sonnet-5-5"
     daily_llm_cap: int = 12
     parent_name: str = "Dad"
     max_code_bytes: int = 20_000
@@ -59,6 +60,7 @@ class Config:
             db_path=env.get("TEACHER_DB", "teacher.db"),
             session_secret=secret,
             review_model=env.get("TEACHER_REVIEW_MODEL", cls.review_model),
+            generate_model=env.get("TEACHER_GENERATE_MODEL", cls.generate_model),
             daily_llm_cap=cap,
             parent_name=env.get("TEACHER_PARENT_NAME", cls.parent_name),
             secure_cookies=env.get("TEACHER_INSECURE_COOKIES", "") != "1",

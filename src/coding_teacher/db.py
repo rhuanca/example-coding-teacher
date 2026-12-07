@@ -4,7 +4,9 @@ import sqlite3
 from dataclasses import dataclass
 from importlib.resources import files
 
-SCHEMA_VERSION = 1
+# One file per schema version, applied in order. Each sets PRAGMA user_version.
+SCHEMA_FILES = ["schema.sql", "schema_2.sql"]
+SCHEMA_VERSION = len(SCHEMA_FILES)
 
 
 @dataclass(frozen=True)
@@ -27,14 +29,13 @@ def connect(path: str) -> sqlite3.Connection:
 
 
 def init_db(conn: sqlite3.Connection) -> None:
-    """Create the tables on an empty database. Does nothing if they exist."""
+    """Create the tables, or bring an older database up to date. Safe to repeat."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version == SCHEMA_VERSION:
-        return
-    if version != 0:
+    if version > SCHEMA_VERSION:
         raise RuntimeError(f"unknown schema version {version}")
-    # schema.sql runs in its own transaction and sets user_version itself.
-    conn.executescript(files("coding_teacher").joinpath("schema.sql").read_text())
+    for name in SCHEMA_FILES[version:]:
+        # Each file runs in its own transaction and sets user_version itself.
+        conn.executescript(files("coding_teacher").joinpath(name).read_text())
 
 
 def add_user(conn: sqlite3.Connection, username: str, role: str, password_hash: str) -> int:

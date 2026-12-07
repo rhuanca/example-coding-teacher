@@ -27,12 +27,11 @@
   setInterval(refresh, 30000);
 })();
 
-// 2. Forms marked data-sending: after the first press, the button says
-//    "Sending…" and cannot be pressed again.
+// 2. Buttons marked data-sending: after the first press, the pressed button
+//    says what is happening ("Sending…") and the form cannot be sent again.
 document.addEventListener("submit", function (event) {
-  const form = event.target;
-  const button = form.querySelector("button[data-sending]");
-  if (!button) return;
+  const button = event.submitter;
+  if (!button || !button.dataset.sending) return;
   if (button.disabled) {
     event.preventDefault();
     return;

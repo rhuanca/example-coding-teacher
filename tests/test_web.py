@@ -9,7 +9,7 @@ from coding_teacher.config import Config
 from coding_teacher.passwords import hash_password
 from coding_teacher.runner import ReviewRunner
 from coding_teacher.web.app import create_app
-from tests.support import FakeReviewer, memory_db
+from tests.support import AIFailed, FakeGenerator, FakeReviewer, make_suggest, memory_db
 
 PASSWORD = "dummy-pass"
 PASSWORD_HASH = hash_password(PASSWORD)  # scrypt is slow; hash once for all tests
@@ -31,7 +31,9 @@ class WebTestCase(unittest.TestCase):
         self.reviewer = FakeReviewer()
         config = make_config(**self.config_overrides)
         self.runner = ReviewRunner(self.conn, self.reviewer, "m", config.daily_llm_cap)
-        self.app = create_app(config, self.conn, self.runner)
+        self.generator = FakeGenerator()
+        self.app = create_app(config, self.conn, self.runner,
+                              make_suggest(self.conn, self.generator, config.daily_llm_cap))
 
     def tearDown(self):
         self.conn.close()
@@ -278,6 +280,79 @@ class FlowTest(WebTestCase):
 
     def test_unknown_exercise_is_404(self):
         self.assertEqual(self.login("kid").get("/kid/exercise/999").status_code, 404)
+
+
+
+class SuggestionWebTest(WebTestCase):
+    def test_suggest_then_add_edited_and_discard(self):
+        client = self.login("dad")
+        r = self.post(client, "/parent/drafts", "/parent", topic="lists")
+        self.assertEqual(r.headers["location"], "/parent#notice")
+        self.assertEqual(self.generator.calls[0][2], "lists")
+        page = client.get("/parent").text
+        self.assertIn("The AI suggested 2 exercises", page)
+        self.assertIn("Suggestion 1 of 2", page)
+        self.assertIn("Why (only you see this): Practises loops (1).", page)
+        self.assertIn("Suggest 2 more", page)
+        first, second = service.open_drafts(self.conn)
+
+        self.post(client, f"/parent/drafts/{first.id}/add", "/parent",
+                  title="Evens", body="My own words.")
+        exercise = service.list_exercises(self.conn)[0]
+        self.assertEqual((exercise.title, exercise.body_md), ("Evens", "My own words."))
+        self.assertIn("Added &#34;Evens&#34;", client.get("/parent").text)
+
+        self.post(client, f"/parent/drafts/{second.id}/discard", "/parent")
+        self.assertEqual(service.open_drafts(self.conn), [])
+        page = client.get("/parent").text
+        self.assertIn("Discarded &#34;Longest word 1&#34;", page)
+        self.assertIn("No suggestions waiting.", page)
+
+    def test_used_draft_is_refused(self):
+        client = self.login("dad")
+        self.post(client, "/parent/drafts", "/parent")
+        draft = service.open_drafts(self.conn)[0]
+        self.post(client, f"/parent/drafts/{draft.id}/discard", "/parent")
+        r = self.post(client, f"/parent/drafts/{draft.id}/add", "/parent", title="t", body="b")
+        self.assertEqual(r.status_code, 303)
+        self.assertIn("already added or discarded", client.get("/parent").text)
+        self.assertEqual(service.list_exercises(self.conn), [])
+
+    def test_failure_is_shown(self):
+        self.generator.fail_with = AIFailed("The AI service is busy.")
+        client = self.login("dad")
+        self.post(client, "/parent/drafts", "/parent")
+        self.assertIn("The AI service is busy.", client.get("/parent").text)
+
+    def test_kid_cannot_suggest(self):
+        client = self.login("kid")
+        r = client.post("/parent/drafts", data={"topic": "x"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.generator.calls, [])
+
+    def test_csrf_needed(self):
+        client = self.login("dad")
+        r = client.post("/parent/drafts", data={"topic": "x"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.generator.calls, [])
+
+
+class TaskTextTest(WebTestCase):
+    def test_indented_lines_show_as_code(self):
+        ex = service.create_exercise(self.conn, "T", "1. Copy this list:\n    nums = [1, 2]\n\nIt prints:\n    3")
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn('<p class="task-line">1. Copy this list:</p>', page)
+        self.assertIn('<pre class="code task-code">nums = [1, 2]</pre>', page)
+        self.assertIn('<pre class="code task-code">3</pre>', page)
+
+
+class SuggestionCapTest(WebTestCase):
+    config_overrides = {"daily_llm_cap": 0}
+
+    def test_button_hidden_at_the_cap(self):
+        page = self.login("dad").get("/parent").text
+        self.assertNotIn("Suggest 2 exercises", page)
+        self.assertIn("No AI calls left today.", page)
 
 
 if __name__ == "__main__":
