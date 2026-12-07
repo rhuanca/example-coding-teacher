@@ -55,6 +55,12 @@ systemctl --user stop    rr-coding-teacher
 journalctl  --user -u    rr-coding-teacher -f   # live logs
 ```
 
+Change a password (in the project folder; no restart needed):
+
+```bash
+uv run teacher set-password sam
+```
+
 The first log lines say whether the Telegram bot and the Cloudflare Access
 check are on.
 

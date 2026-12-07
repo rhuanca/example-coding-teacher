@@ -1,4 +1,5 @@
-"""Command line: `teacher init-db`, `add-user`, `serve` and `telegram-chat-id`.
+"""Command line: `teacher init-db`, `add-user`, `set-password`, `serve`,
+`backup` and `telegram-chat-id`.
 
 There is no signup page; users exist only if they are added here.
 """
@@ -28,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     add = sub.add_parser("add-user", help="add the parent or the kid")
     add.add_argument("username")
     add.add_argument("--role", choices=["parent", "kid"], required=True)
+    setpw = sub.add_parser("set-password", help="change a user's password")
+    setpw.add_argument("username")
     serve = sub.add_parser("serve", help="run the web app")
     serve.add_argument("--host", default="127.0.0.1", help="default: only this machine")
     serve.add_argument("--port", type=int, default=8000)
@@ -42,10 +45,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "telegram-chat-id":
         return _telegram_chat_id()
 
-    if args.command in ("add-user", "backup") and not os.path.exists(args.db):
+    if args.command in ("add-user", "set-password", "backup") and not os.path.exists(args.db):
         print(f"No database at {args.db}. Run `teacher init-db` first.", file=sys.stderr)
         return 1
-    if args.command == "add-user":
+    if args.command in ("add-user", "set-password"):
         args.username = args.username.strip()
         if not args.username:
             print("Username cannot be empty.", file=sys.stderr)
@@ -68,12 +71,19 @@ def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
         print(f"Database ready: {args.db}")
         return 0
 
-    password = getpass.getpass("Password: ")
-    if len(password) < MIN_PASSWORD_LENGTH:
-        print(f"Password must have at least {MIN_PASSWORD_LENGTH} characters.", file=sys.stderr)
-        return 1
-    if password != getpass.getpass("Repeat password: "):
-        print("Passwords do not match.", file=sys.stderr)
+    if args.command == "set-password":
+        if db.get_user(conn, args.username) is None:
+            print(f"No user {args.username!r}.", file=sys.stderr)
+            return 1
+        password = _ask_password()
+        if password is None:
+            return 1
+        db.set_password(conn, args.username, hash_password(password))
+        print(f"Password changed for {args.username!r}.")
+        return 0
+
+    password = _ask_password()
+    if password is None:
         return 1
     try:
         db.add_user(conn, args.username, args.role, hash_password(password))
@@ -82,6 +92,18 @@ def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
         return 1
     print(f"Added {args.role} {args.username!r}.")
     return 0
+
+
+def _ask_password() -> str | None:
+    """Ask twice. None (and the reason on stderr) if it is too short or differs."""
+    password = getpass.getpass("Password: ")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        print(f"Password must have at least {MIN_PASSWORD_LENGTH} characters.", file=sys.stderr)
+        return None
+    if password != getpass.getpass("Repeat password: "):
+        print("Passwords do not match.", file=sys.stderr)
+        return None
+    return password
 
 
 def _serve(args: argparse.Namespace) -> int:

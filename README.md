@@ -19,6 +19,9 @@ uv run teacher add-user sam --role kid
 
 There is no signup page. Users exist only if added with `add-user`.
 
+To change a password: `uv run teacher set-password sam` (works while the app
+runs; no restart needed).
+
 ## Run
 
 ```bash

@@ -102,6 +102,14 @@ class AccessTest(WebTestCase):
         self.assertIn("not right", client.get("/login").text)
         self.assertEqual(client.get("/kid").headers["location"], "/login")
 
+    def test_changed_password_works_without_restart(self):
+        client = self.client()  # the app is already running
+        db.set_password(self.conn, "kid", hash_password("dummy-new1"))
+        for password, where in (("dummy-pass", "/login"), ("dummy-new1", "/")):
+            token = self.csrf(client, "/login")
+            r = client.post("/login", data={"username": "kid", "password": password, "_csrf": token})
+            self.assertEqual(r.headers["location"], where, password)
+
     def test_login_locks_after_five_failures(self):
         client = self.client()
         for _ in range(5):

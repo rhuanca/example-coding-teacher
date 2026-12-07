@@ -51,6 +51,15 @@ def add_user(conn: sqlite3.Connection, username: str, role: str, password_hash: 
     return cur.lastrowid
 
 
+def set_password(conn: sqlite3.Connection, username: str, password_hash: str) -> bool:
+    """False if there is no such user."""
+    with conn:
+        cur = conn.execute(
+            "UPDATE users SET password_hash = ? WHERE username = ?", (password_hash, username)
+        )
+    return cur.rowcount == 1
+
+
 def get_user(conn: sqlite3.Connection, username: str) -> User | None:
     row = conn.execute(
         "SELECT id, username, role, password_hash FROM users WHERE username = ?",

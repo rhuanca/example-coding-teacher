@@ -99,6 +99,16 @@ class UsersTest(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             db.add_user(self.conn, "kid", "kid", "h")
 
+    def test_set_password(self):
+        db.add_user(self.conn, "dad", "parent", "old")
+        db.add_user(self.conn, "kid", "kid", "kid-hash")
+        self.assertTrue(db.set_password(self.conn, "dad", "new"))
+        self.assertEqual(db.get_user(self.conn, "dad").password_hash, "new")
+        self.assertEqual(db.get_user(self.conn, "kid").password_hash, "kid-hash")
+
+    def test_set_password_unknown_user(self):
+        self.assertFalse(db.set_password(self.conn, "nobody", "new"))
+
     def test_unknown_role_rejected(self):
         with self.assertRaises(sqlite3.IntegrityError):
             db.add_user(self.conn, "x", "admin", "h")

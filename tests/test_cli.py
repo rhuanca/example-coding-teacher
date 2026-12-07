@@ -83,6 +83,47 @@ class CliTest(unittest.TestCase):
         self.assertIn("already exists", err)
 
 
+class SetPasswordCliTest(unittest.TestCase):
+    tearDown, user, run_cli = CliTest.tearDown, CliTest.user, CliTest.run_cli
+
+    def setUp(self):
+        CliTest.setUp(self)
+        self.run_cli("init-db")
+        self.run_cli("add-user", "kid", "--role", "kid", passwords=["dummy-old1"] * 2)
+        self.run_cli("add-user", "dad", "--role", "parent", passwords=["dummy-dad1"] * 2)
+
+    def test_changes_only_that_user(self):
+        code, out, _ = self.run_cli("set-password", " kid ", passwords=["dummy-new1"] * 2)
+        self.assertEqual(code, 0)
+        self.assertIn("changed", out)
+        self.assertTrue(verify_password("dummy-new1", self.user("kid").password_hash))
+        self.assertFalse(verify_password("dummy-old1", self.user("kid").password_hash))
+        self.assertTrue(verify_password("dummy-dad1", self.user("dad").password_hash))
+
+    def test_unknown_user_asks_nothing(self):
+        code, _, err = self.run_cli("set-password", "nobody")  # no passwords queued
+        self.assertEqual(code, 1)
+        self.assertIn("No user", err)
+
+    def test_mismatch_keeps_the_old_password(self):
+        code, _, err = self.run_cli("set-password", "kid", passwords=["dummy-new1", "dummy-new2"])
+        self.assertEqual(code, 1)
+        self.assertIn("do not match", err)
+        self.assertTrue(verify_password("dummy-old1", self.user("kid").password_hash))
+
+    def test_short_password_keeps_the_old_one(self):
+        code, _, err = self.run_cli("set-password", "kid", passwords=["short"])
+        self.assertEqual(code, 1)
+        self.assertIn("at least", err)
+        self.assertTrue(verify_password("dummy-old1", self.user("kid").password_hash))
+
+    def test_needs_existing_database(self):
+        os.remove(self.path)
+        code, _, err = self.run_cli("set-password", "kid")
+        self.assertEqual(code, 1)
+        self.assertIn("init-db", err)
+
+
 
 class BackupCliTest(unittest.TestCase):
     def setUp(self):
