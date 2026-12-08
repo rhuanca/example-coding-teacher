@@ -100,5 +100,40 @@ class RunnerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(reviewer.calls), 1)
 
 
+class NoteTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.conn = memory_db()
+        self.addCleanup(self.conn.close)
+        self.runner = ReviewRunner(self.conn, FakeReviewer(), "m", daily_cap=5, ladder=LADDER)
+
+    async def drain(self):
+        while self.runner._tasks:
+            await asyncio.gather(*list(self.runner._tasks), return_exceptions=True)
+
+    async def test_note_reaches_the_parent(self):
+        notes = []
+
+        async def on_note(text):
+            notes.append(text)
+
+        self.runner.on_note = on_note
+        self.runner.note("hello")
+        await self.drain()
+        self.assertEqual(notes, ["hello"])
+
+    async def test_without_telegram_a_note_does_nothing(self):
+        self.runner.note("hello")
+        self.assertEqual(self.runner._tasks, set())
+
+    async def test_a_failing_note_is_only_logged(self):
+        async def broken(_text):
+            raise RuntimeError("network down")
+
+        self.runner.on_note = broken
+        with self.assertLogs("coding_teacher.runner", "ERROR"):
+            self.runner.note("hello")
+            await self.drain()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,14 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.daily_llm_cap, 12)
         self.assertTrue(config.secure_cookies)
 
+    def test_waiting_text(self):
+        default = Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TEACHER_PARENT_NAME": "Papa"})
+        self.assertEqual(default.kid_waiting_text,
+                         "Papa is looking at your code. You do not need to do anything now.")
+        own = Config.from_env({"TEACHER_SESSION_SECRET": SECRET,
+                               "TEACHER_WAITING_TEXT": " Dad reads this in the evening. "})
+        self.assertEqual(own.kid_waiting_text, "Dad reads this in the evening.")
+
     def test_secret_required_and_long(self):
         for env in [{}, {"TEACHER_SESSION_SECRET": "short"}]:
             with self.subTest(env=env), self.assertRaises(ConfigError):

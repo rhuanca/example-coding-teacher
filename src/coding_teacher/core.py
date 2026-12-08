@@ -9,6 +9,7 @@ No I/O, no web, no LLM: this module only decides which moves are allowed.
     feedback_sent --kid submits, round < MAX_ROUNDS--> reviewing (next round)
     feedback_sent --kid submits, round == MAX_ROUNDS--> done (final version, no review)
     review_failed / awaiting_parent / feedback_sent --parent marks done--> done
+    assigned --kid answers (Predict, Order the lines)--> done (no review, no parent step)
 
 `round` is the number of the kid's latest submission: 0 before the first,
 MAX_ROUNDS + 1 for the final, unreviewed version.
@@ -30,6 +31,7 @@ class Status(StrEnum):
 
 class Event(StrEnum):
     KID_SUBMIT = "kid_submit"
+    KID_ANSWER = "kid_answer"  # Predict and Order the lines: checked on the server
     REVIEW_READY = "review_ready"
     REVIEW_FAILED = "review_failed"
     PARENT_RETRY = "parent_retry"
@@ -44,6 +46,7 @@ class InvalidTransition(Exception):
 
 # Moves that do not depend on the round number.
 _SIMPLE_MOVES = {
+    (Status.ASSIGNED, Event.KID_ANSWER): Status.DONE,
     (Status.REVIEWING, Event.REVIEW_READY): Status.AWAITING_PARENT,
     (Status.REVIEWING, Event.REVIEW_FAILED): Status.REVIEW_FAILED,
     (Status.REVIEW_FAILED, Event.PARENT_RETRY): Status.REVIEWING,

@@ -6,7 +6,10 @@
   <p class="card">There are no exercises right now. {{ parent_name }} will add new ones.</p>
 {% endif %}
 {% for e in exercises %}
-  {% if e.status == Status.ASSIGNED %}
+  {% if e.status == Status.ASSIGNED and e.answered %}
+    {% set text = "New exercise. Read the program and answer on the page." %}
+    {% set action = "Start" %}
+  {% elif e.status == Status.ASSIGNED %}
     {% set text = "New exercise. Read the task and send your code." %}
     {% set action = "Start" %}
   {% elif e.status == Status.FEEDBACK_SENT and is_final(e.status, e.round) %}
@@ -19,7 +22,7 @@
     {% set text = "Finished. Well done." %}
     {% set action = "Look again" %}
   {% else %}
-    {% set text = parent_name ~ " is looking at your code. You do not need to do anything now." %}
+    {% set text = waiting_text %}
     {% set action = "See my code" %}
   {% endif %}
   <section class="card exercise-card">
@@ -27,6 +30,30 @@
     <p class="status">{{ text }}</p>
     <a class="button {% if e.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}primary{% endif %}"
        href="/kid/exercise/{{ e.id }}" aria-label="{{ action }}: {{ e.title }}">{{ action }}</a>
+    {% if e.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+    <form method="post" action="/kid/exercise/{{ e.id }}/not-today" class="inline">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit" class="quiet" aria-label="Not today: {{ e.title }}">Not today</button>
+    </form>
+    {% endif %}
   </section>
 {% endfor %}
+
+{% if open_count > 1 %}
+<form method="post" action="/kid/one-today" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p class="small">A hard day? You can do one exercise today. The others wait for tomorrow.</p>
+  <button type="submit" class="quiet">Only one today</button>
+</form>
+{% endif %}
+
+{% if coming %}
+<section class="card coming">
+  <h2>Coming next: {{ coming.title }}</h2>
+  <p>{{ coming.can_do }}</p>
+  {% if coming.example %}
+  <pre class="code">{{ coming.example }}</pre>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}

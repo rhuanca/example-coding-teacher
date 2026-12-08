@@ -66,6 +66,7 @@ class ParentChoicesTest(unittest.TestCase):
 class ForbiddenMovesTest(unittest.TestCase):
     ALLOWED = {
         (Status.ASSIGNED, Event.KID_SUBMIT),
+        (Status.ASSIGNED, Event.KID_ANSWER),
         (Status.FEEDBACK_SENT, Event.KID_SUBMIT),
         (Status.REVIEWING, Event.REVIEW_READY),
         (Status.REVIEWING, Event.REVIEW_FAILED),
@@ -76,6 +77,9 @@ class ForbiddenMovesTest(unittest.TestCase):
         (Status.AWAITING_PARENT, Event.PARENT_MARK_DONE),
         (Status.FEEDBACK_SENT, Event.PARENT_MARK_DONE),
     }
+
+    def test_an_answer_finishes_at_once(self):
+        self.assertEqual(next_state(Status.ASSIGNED, 0, Event.KID_ANSWER), (Status.DONE, 0))
 
     def test_every_other_move_is_rejected(self):
         for status, event in itertools.product(Status, Event):

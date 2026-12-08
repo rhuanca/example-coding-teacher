@@ -343,6 +343,27 @@ class FunctionsAllowedTest(unittest.TestCase):
         self.assertTrue(c.functions_allowed(ladder, states, "def_basic"))
 
 
+class ProjectNameTest(unittest.TestCase):
+    def test_names(self):
+        cases = {"Ticket price calculator. Milestone 1: ask": "Ticket price calculator",
+                 "My game, version 1: a guessing game": "My game, version 1",
+                 "My game, version 3 (a copy of version 2): keep": "My game, version 3",
+                 "": ""}
+        for capstone, name in cases.items():
+            with self.subTest(capstone):
+                self.assertEqual(c.project_name(capstone), name)
+
+
+class ExampleTest(unittest.TestCase):
+    def test_every_shipped_skill_has_an_example(self):
+        for skill in service.load_ladder().skills:
+            self.assertTrue(skill.example.strip(), skill.id)
+
+    def test_example_must_be_text(self):
+        with self.assertRaisesRegex(c.LadderError, "skill one: example must be text"):
+            c.parse_ladder(broken(SMALL, 'keywords = ["x"]', 'keywords = ["x"]\n  example = 3'))
+
+
 class StepLabelTest(unittest.TestCase):
     def test_labels(self):
         ladder = c.parse_ladder(SMALL)

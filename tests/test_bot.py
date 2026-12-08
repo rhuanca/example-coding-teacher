@@ -41,8 +41,9 @@ class FakeTelegram:
         self.ids = itertools.count(1)
         self.last_review_text = ""
 
-    async def send_message(self, chat_id, text, reply_markup=None):
+    async def send_message(self, chat_id, text, reply_markup=None, disable_notification=False):
         self.sent.append(("message", chat_id, text, reply_markup))
+        self.quiet = disable_notification
         if text.startswith("Review ready"):
             self.last_review_text = text
         return SimpleNamespace(message_id=next(self.ids), text=text)
@@ -191,7 +192,7 @@ class NotificationTest(BotTestCase):
 
     async def test_the_step_on_the_path_is_shown(self):
         self.ex = service.create_exercise(self.conn, "Grades", "B", skill_id="elif",
-                                          kind="predict", code="print(1)")
+                                          kind="modify", code="print(1)")
         await self.kid_sends()
         self.assertIn("Review ready: Grades (round 1 of 2)\nL2 Decisions · elif",
                       self.telegram.messages()[-1])
@@ -479,6 +480,51 @@ class OnOwnTest(BotTestCase):
         await self.bot.on_button(update(query=query), None)
         self.assertIn("does not work", query.answers[-1])
         self.assertIsNone(service.get_exercise(self.conn, self.ex).on_own)
+
+
+class AnsweredKindsTest(BotTestCase):
+    """Phase D: the parent hears quietly how a Predict or Order-the-lines went."""
+
+    PROGRAM = "a = 1\nb = 2\nprint(a + b)"
+
+    async def answered(self, kind, act):
+        self.ex = service.create_exercise(self.conn, "Puzzle", "B", skill_id="elif", kind=kind,
+                                          code=self.PROGRAM, answer="3")
+        act()
+        self.runner.changed(self.ex)
+        await self.drain()
+        return self.telegram.messages()[-1]
+
+    async def test_predict_same(self):
+        text = await self.answered(
+            "predict", lambda: service.submit_prediction(self.conn, self.ex, "3"))
+        self.assertEqual(text, "Puzzle (Predict): the kid's answer is the same as what Python prints")
+        self.assertTrue(self.telegram.quiet)
+        self.assertNotIn("document", self.telegram.kinds())
+
+    async def test_predict_different(self):
+        text = await self.answered(
+            "predict", lambda: service.submit_prediction(self.conn, self.ex, "4"))
+        self.assertIn("different from what Python prints. The first difference is on line 1.",
+                      text)
+
+    async def test_order_solved(self):
+        text = await self.answered(
+            "parsons", lambda: service.check_order(self.conn, self.ex, [0, 1, 2]))
+        self.assertEqual(text, "Puzzle (Order the lines): all lines in place after 1 try.")
+
+    async def test_order_shown(self):
+        def three_tries():
+            for _ in range(3):
+                service.check_order(self.conn, self.ex, [2, 1, 0])
+        text = await self.answered("parsons", three_tries)
+        self.assertEqual(text, "Puzzle (Order the lines): 1 of 3 lines in place after 3 tries; "
+                               "the page then showed him the order.")
+
+    async def test_note_is_quiet(self):
+        await self.bot.note("Moved to tomorrow.")
+        self.assertEqual(self.telegram.messages()[-1], "Moved to tomorrow.")
+        self.assertTrue(self.telegram.quiet)
 
 
 class StrangerTest(BotTestCase):

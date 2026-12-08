@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}My path{% endblock %}
+{% block heading %}My path{% endblock %}
+
+{% macro skill_list(level) %}
+  <ul class="plain path">
+  {% for skill in level.skills %}
+    {% set status = states[skill.id].status %}
+    <li>{% if status in done_statuses %}[done]{% elif status == SkillStatus.IN_PROGRESS %}[now]{% else %}[next]{% endif %} {{ skill.title }}</li>
+  {% endfor %}
+  </ul>
+{% endmacro %}
+
+{% block content %}
+{% if current %}
+<section class="card">
+  <h2>{{ current.title }}</h2>
+  {{ skill_list(current) }}
+</section>
+{% if project_level %}
+<section class="card">
+  <h2>Your next project</h2>
+  <p>{{ project_name }}</p>
+  <p class="small">You make it in small parts, over several days.</p>
+</section>
+{% endif %}
+{% else %}
+<p class="card">You finished every level.</p>
+{% endif %}
+
+<section class="card">
+  <h2>Things I can do</h2>
+  {% if can_do %}
+  <ul>
+    {% for skill in can_do %}<li>{{ skill.can_do }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p>This list grows when you finish exercises.</p>
+  {% endif %}
+</section>
+
+<details class="card">
+  <summary>See all levels</summary>
+  {% for level in ladder.levels %}
+    <h3>{{ level.title }}</h3>
+    {{ skill_list(level) }}
+  {% endfor %}
+</details>
+
+<p><a class="button" href="/kid">Back to Today</a></p>
+{% endblock %}

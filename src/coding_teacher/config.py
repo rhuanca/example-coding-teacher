@@ -18,6 +18,8 @@ class Config:
     generate_model: str = "claude-sonnet-5-5"
     daily_llm_cap: int = 12
     parent_name: str = "Dad"
+    # What the kid reads while his code waits for the parent ("" for the default).
+    waiting_text: str = ""
     max_code_bytes: int = 20_000
     # Off only for plain-http local development; behind Cloudflare it is https.
     secure_cookies: bool = True
@@ -31,6 +33,11 @@ class Config:
     # carry a valid Access assertion for this application.
     access_team_domain: str | None = None  # bare, such as myteam.cloudflareaccess.com
     access_audience: str | None = None  # the application's AUD tag
+
+    @property
+    def kid_waiting_text(self) -> str:
+        return self.waiting_text or (f"{self.parent_name} is looking at your code. "
+                                     "You do not need to do anything now.")
 
     @property
     def allowed_hosts(self) -> list[str] | None:
@@ -86,6 +93,7 @@ class Config:
             generate_model=env.get("TEACHER_GENERATE_MODEL", cls.generate_model),
             daily_llm_cap=cap,
             parent_name=env.get("TEACHER_PARENT_NAME", cls.parent_name),
+            waiting_text=env.get("TEACHER_WAITING_TEXT", "").strip(),
             secure_cookies=env.get("TEACHER_INSECURE_COOKIES", "") != "1",
             telegram_token=token,
             telegram_parent_chat_id=chat_id,

@@ -13,7 +13,7 @@
 {% endmacro %}
 
 {% block content %}
-<p class="small">{{ labels[exercise.status] }}{% if exercise.round and exercise.round <= MAX_ROUNDS %} · round {{ exercise.round }} of {{ MAX_ROUNDS }}{% endif %}</p>
+<p class="small">{% if exercise.answered and exercise.status == Status.ASSIGNED %}Waiting for the kid's answer{% else %}{{ labels[exercise.status] }}{% endif %}{% if exercise.round and exercise.round <= MAX_ROUNDS %} · round {{ exercise.round }} of {{ MAX_ROUNDS }}{% endif %}</p>
 {% if exercise.skill_id %}<p class="small">{{ exercise|step_label }}</p>{% endif %}
 
 <details class="card">
@@ -112,6 +112,28 @@
       <button type="submit">Yes, mark as done</button>
     </form>
   </details>
+</section>
+{% endif %}
+
+{% if exercise.kind == "predict" and exercise.kid_answer %}
+<section class="card">
+  <h2>His answer</h2>
+  <pre class="code">{{ exercise.kid_answer.prediction }}</pre>
+  {% if comparison and comparison.python %}
+    <p>{% if comparison.same %}The same as the stored answer.{% else %}{{ comparison.hint }}{% endif %}</p>
+  {% endif %}
+  <p class="small">Ran it on his computer:
+    {% if exercise.kid_answer.ran_same is none %}not yet{% elif exercise.kid_answer.ran_same %}it printed the same as the stored answer
+    {% else %}<strong>he says it printed something else. Check the stored answer.</strong>{% endif %}</p>
+</section>
+{% endif %}
+
+{% if exercise.kind == "parsons" and puzzle and puzzle.tries %}
+<section class="card">
+  <h2>His order</h2>
+  <p>{{ puzzle.tries|length }} {% if puzzle.tries|length == 1 %}check{% else %}checks{% endif %}.
+    Last check: {{ puzzle.in_place }} of {{ puzzle.lines|length }} lines in place.
+    {% if puzzle.shown %}The page then showed him the right order.{% endif %}</p>
 </section>
 {% endif %}
 

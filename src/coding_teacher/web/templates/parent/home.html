@@ -20,7 +20,7 @@
 {% macro lines(text) %}{{ text.splitlines()|length + text|length // 70 + 1 }}{% endmacro %}
 
 {% macro step(e) -%}
-  {{ labels[e.status] }}{% if e.round and e.round <= MAX_ROUNDS %} · round {{ e.round }} of {{ MAX_ROUNDS }}{% endif %}
+  {% if e.answered and e.status == Status.ASSIGNED %}Waiting for the kid's answer{% else %}{{ labels[e.status] }}{% endif %}{% if e.round and e.round <= MAX_ROUNDS %} · round {{ e.round }} of {{ MAX_ROUNDS }}{% endif %}
 {%- endmacro %}
 
 {% block content %}

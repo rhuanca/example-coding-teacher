@@ -40,6 +40,7 @@ uv run teacher serve                  # http://127.0.0.1:8000
 | `TEACHER_GENERATE_MODEL` | `claude-sonnet-5-5` | Model for exercise suggestions. |
 | `TEACHER_DAILY_LLM_CAP` | `12` | AI calls allowed per day, reviews and suggestions together (local midnight). |
 | `TEACHER_PARENT_NAME` | `Dad` | What the kid's pages call the parent. |
+| `TEACHER_WAITING_TEXT` | "Dad is looking at your code…" | What the kid reads while his code waits for you, such as "Dad reads your code in the evening." |
 | `TEACHER_INSECURE_COOKIES` | unset | `1` allows the login cookie over plain http. |
 | `TEACHER_PUBLIC_URL` | unset | `https://…` address; the app then answers only to that host. |
 | `TEACHER_ACCESS_TEAM_DOMAIN` | unset | Cloudflare Access team domain, bare. With the next one, every page needs a valid Access sign-in. |
@@ -60,6 +61,25 @@ and Discard buttons.
 
 Reviews start with one line on what works well, then zero, one or two changes.
 You can edit or drop each part before sending.
+
+## The kid's pages
+
+- Every exercise on the path starts the same way: the level and skill, the
+  steps of the skill as boxes (done, now), "Today you practise: …", and
+  "Words and an example" (folded).
+- **Predict**: he writes what the program prints, then sees his answer next to
+  what Python prints, with the first difference underlined (never "wrong").
+  Then he runs it on his computer and says whether it printed the same; a
+  "no" tells you to check the stored answer. No AI, no step for you.
+- **Order the lines**: the lines come mixed up (always the same way); he picks
+  the line for each place. "4 of 7 lines are in the right place"; after 3
+  checks the page shows the right order.
+- **Fix the bug** and **Change it** start with the program in the code box.
+- **My path**: the current level, the next project, "Things I can do" (it
+  never shrinks), and all levels behind a button. No points or streaks.
+- **Not today** moves an exercise to tomorrow; **Only one today** keeps one.
+  You get a quiet Telegram message.
+- **Coming next** on Today shows the next new skill with an example.
 
 ## Learning path
 

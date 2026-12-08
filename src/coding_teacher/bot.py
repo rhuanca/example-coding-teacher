@@ -102,6 +102,26 @@ async def typing(bot, chat_id: int):
         task.cancel()
 
 
+def answer_summary(exercise: service.Exercise) -> str:
+    """What the parent reads when the kid finished a Predict or Order-the-lines exercise."""
+    if exercise.kind == "predict":
+        result = service.prediction_result(exercise)
+        if result is None:
+            return f"{exercise.title}: the kid answered."
+        if result.same:
+            how = "the same as what Python prints"
+        else:
+            how = f"different from what Python prints. {result.hint}"
+        return f"{exercise.title} (Predict): the kid's answer is {how}"
+    puzzle = service.puzzle(exercise)
+    tries = len(puzzle.tries)
+    if puzzle.solved:
+        return (f"{exercise.title} (Order the lines): all lines in place after "
+                f"{tries} {'try' if tries == 1 else 'tries'}.")
+    return (f"{exercise.title} (Order the lines): {puzzle.in_place} of {len(puzzle.lines)} "
+            f"lines in place after {tries} tries; the page then showed him the order.")
+
+
 def review_text(exercise: service.Exercise, review: service.StoredReview,
                 drafts: list[str], label: str = "") -> str:
     """`drafts`: what the kid will read: [first line, change 1, change 2...]."""
@@ -255,6 +275,9 @@ class ParentBot:
             await self.bot.send_message(
                 self.chat_id, f"The review of {exercise.title} did not work: {review.error}",
                 reply_markup=markup)
+        elif exercise.status is Status.DONE and exercise.answered:
+            await self.bot.send_message(self.chat_id, answer_summary(exercise),
+                                        disable_notification=True)
         elif exercise.status is Status.DONE:
             async with typing(self.bot, self.chat_id):
                 await self._send_code(exercise, "Final code")
@@ -264,6 +287,10 @@ class ParentBot:
                     text += "\n\nDid he solve it on his own?"
                     markup = self._on_own_buttons(exercise, "own", 0)
                 await self.bot.send_message(self.chat_id, text, reply_markup=markup)
+
+    async def note(self, text: str) -> None:
+        """A message that needs no action: sent without a sound."""
+        await self.bot.send_message(self.chat_id, _fit(text), disable_notification=True)
 
     def _on_own_buttons(self, exercise: service.Exercise, action: str,
                         review_id: int) -> InlineKeyboardMarkup:

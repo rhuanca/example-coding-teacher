@@ -424,7 +424,12 @@ class LadderWebTest(WebTestCase):
 
     def test_manual_add_refuses_a_missing_program_or_bad_choice(self):
         self.post(self.dad, "/parent/exercises", "/parent", title="t", body="b", kind="fix")
-        self.assertIn("A Fix the bug exercise needs its program.", self.dad.get("/parent").text)
+        self.assertIn("A Fix the bug exercise is not complete: no program.",
+                      self.dad.get("/parent").text)
+        self.post(self.dad, "/parent/exercises", "/parent", title="t", body="b", kind="predict",
+                  code="print(1)")
+        self.assertIn("A Predict exercise is not complete: no answer.",
+                      self.dad.get("/parent").text)
         self.post(self.dad, "/parent/exercises", "/parent", title="t", body="b", skill_id="nine")
         self.assertIn("Choose a skill and a kind from the lists.", self.dad.get("/parent").text)
         self.assertEqual(service.list_exercises(self.conn), [])
@@ -593,6 +598,154 @@ class ParentPagesTest(WebTestCase):
         page = self.dad.get("/parent/progress").text
         self.assertIn("No Make-it exercises finished yet.", page)
         self.assertIn("No changes sent yet.", page)
+
+
+class KidPagesTest(WebTestCase):
+    """Phase D: the kid answers Predict and Order the lines, sees his path, and can
+    move an exercise to tomorrow."""
+
+    PROGRAM = "total = 0\nfor n in [1, 2]:\n    total += n\nprint(total)"
+
+    def setUp(self):
+        super().setUp()
+        self.notes = []
+
+        async def note(text):
+            self.notes.append(text)
+
+        self.runner.on_note = note
+        self.kid = self.login("kid")
+
+    def make(self, kind, **extra):
+        values = dict(skill_id="elif", kind=kind, code=self.PROGRAM, answer="3")
+        values.update(extra)
+        return service.create_exercise(self.conn, f"A {kind}", "Read it.", **values)
+
+    def page(self, ex):
+        return self.kid.get(f"/kid/exercise/{ex}").text
+
+    def wait_for_notes(self, count):
+        for _ in range(200):
+            if len(self.notes) >= count:
+                return
+            time.sleep(0.01)
+        self.fail(f"expected {count} notes, got {self.notes}")
+
+    def test_where_on_the_path(self):
+        page = self.page(self.make("fix", answer="bug"))
+        self.assertIn("Decisions · elif", page)
+        self.assertIn("Fix the bug (now)", page)
+        self.assertIn("Today you practise: I can choose between more than two cases with elif.",
+                      page)
+        self.assertIn("Words and an example", page)
+        self.assertIn("<code>elif</code>", page)
+
+    def test_fix_starts_with_the_program_in_the_box(self):
+        page = self.page(self.make("fix", answer="bug"))
+        self.assertIn('aria-describedby="code-hint">total = 0', page)
+
+    def test_predict(self):
+        ex = self.make("predict")
+        page = self.page(ex)
+        self.assertIn("What will it print?", page)
+        self.assertNotIn("Send your code", page)
+        self.assertNotIn(">3<", page, "the answer is not on the page before he answers")
+        self.post(self.kid, f"/kid/exercise/{ex}/predict", f"/kid/exercise/{ex}", prediction="4")
+        page = self.page(ex)
+        self.assertIn("Your answer and what Python prints", page)
+        self.assertIn('<span class="diff">4</span>', page)
+        self.assertIn('<span class="diff">3</span>', page)
+        self.assertIn("The first difference is on line 1.", page)
+        self.assertIn("This exercise is finished", page)
+        self.post(self.kid, f"/kid/exercise/{ex}/ran", f"/kid/exercise/{ex}", same="no")
+        self.assertIn("You ran the program on your computer", self.page(ex))
+        self.wait_for_notes(1)
+        self.assertIn("printed something different", self.notes[0])
+        parent = self.login("dad").get(f"/parent/exercise/{ex}").text
+        self.assertIn("he says it printed something else", parent)
+
+    def test_empty_prediction(self):
+        ex = self.make("predict")
+        self.post(self.kid, f"/kid/exercise/{ex}/predict", f"/kid/exercise/{ex}", prediction=" ")
+        self.assertIn("Write what you think the program prints.", self.page(ex))
+
+    def test_order_the_lines(self):
+        ex = self.make("parsons")
+        page = self.page(ex)
+        self.assertIn("Put the lines in order", page)
+        self.assertEqual(page.count('name="place"'), 4)
+        self.assertNotIn("Paste your code here", page)
+        r = self.kid.post(f"/kid/exercise/{ex}/order",
+                          data={"_csrf": self.csrf(self.kid, f"/kid/exercise/{ex}"),
+                                "place": ["1", "0", "2", "3"]})
+        self.assertEqual(r.status_code, 303)
+        page = self.page(ex)
+        self.assertIn("2 of 4 lines are in the right place. Check again.", page)
+        self.assertIn("You have 2 tries left.", page)
+        self.kid.post(f"/kid/exercise/{ex}/order",
+                      data={"_csrf": self.csrf(self.kid, f"/kid/exercise/{ex}"),
+                            "place": ["0", "1", "2", "3"]})
+        self.assertIn("All lines are in the right place", self.page(ex))
+        self.assertEqual(service.get_exercise(self.conn, ex).status, "done")
+
+    def test_a_bad_order_form_is_refused(self):
+        ex = self.make("parsons")
+        self.kid.post(f"/kid/exercise/{ex}/order",
+                      data={"_csrf": self.csrf(self.kid, f"/kid/exercise/{ex}"),
+                            "place": ["x", "0"]})
+        self.assertIn("Choose a line for every place.", self.page(ex))
+
+    def test_not_today_and_only_one_today(self):
+        first, second, third = self.make("fix", answer="b"), self.make("predict"), self.make("make", code="", answer="")
+        today = self.kid.get("/kid").text
+        self.assertIn("Only one today", today)
+        self.post(self.kid, f"/kid/exercise/{first}/not-today", "/kid")
+        today = self.kid.get("/kid").text
+        self.assertIn("is moved to tomorrow. That is OK.", today)
+        self.assertNotIn(f"/kid/exercise/{first}\"", today)
+        self.post(self.kid, "/kid/one-today", "/kid")
+        today = self.kid.get("/kid").text
+        self.assertIn(f"/kid/exercise/{second}\"", today)
+        self.assertNotIn(f"/kid/exercise/{third}\"", today)
+        self.wait_for_notes(2)
+        self.assertIn("moved it to tomorrow", self.notes[0])
+        self.assertIn("Moved to tomorrow: A make", self.notes[1])
+
+    def test_my_path(self):
+        service.mark_skills(self.conn, LADDER, ["print_input", "variables", "for_range",
+                                                "if_else", "simple_and", "basic_lists"], "known")
+        page = self.kid.get("/kid/path").text
+        self.assertIn("<h2>Decisions</h2>", page)
+        self.assertIn("[next] elif", page)
+        self.assertIn("I can make a list and go through it with for.", page)
+        self.assertIn("<p>Ticket price calculator</p>", page)
+        self.assertIn("See all levels", page)
+        for word in ("%", "streak", "points"):
+            self.assertNotIn(word, page)
+
+    def test_coming_next(self):
+        page = self.kid.get("/kid").text
+        self.assertIn("Coming next: print and input", page)
+        self.assertIn("What is your name?", page)
+
+    def test_kid_cannot_answer_for_another_role(self):
+        ex = self.make("predict")
+        dad = self.login("dad")
+        r = dad.post(f"/kid/exercise/{ex}/predict", data={"prediction": "3"})
+        self.assertEqual(r.status_code, 403)
+
+
+class WaitingTextTest(WebTestCase):
+    config_overrides = {"waiting_text": "Dad reads this in the evening."}
+
+    def test_the_waiting_text_is_the_parents(self):
+        ex = service.create_exercise(self.conn, "Sum", "Add.")
+        service.kid_submit(self.conn, ex, "x = 1", None)
+        self.conn.execute("UPDATE exercises SET status = 'awaiting_parent' WHERE id = ?", (ex,))
+        self.conn.commit()
+        kid = self.login("kid")
+        self.assertIn("Dad reads this in the evening.", kid.get("/kid").text)
+        self.assertIn("Dad reads this in the evening.", kid.get(f"/kid/exercise/{ex}").text)
 
 
 if __name__ == "__main__":

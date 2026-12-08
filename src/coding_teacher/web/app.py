@@ -25,6 +25,7 @@ from coding_teacher.core import (
     Status,
     is_final_submission,
 )
+from coding_teacher.generator import Idea, kind_problem
 from coding_teacher.passwords import hash_password, verify_password
 from coding_teacher.reviewer import AIFailed
 from coding_teacher.runner import ReviewRunner
@@ -110,7 +111,8 @@ def create_app(
                                  parent_name=config.parent_name, ladder=ladder,
                                  kind_labels=curriculum.KIND_LABELS,
                                  SkillStatus=curriculum.Status, skill_labels=SKILL_LABELS,
-                                 category_labels=CATEGORY_LABELS)
+                                 category_labels=CATEGORY_LABELS,
+                                 waiting_text=config.kid_waiting_text)
     templates.env.filters["step_label"] = lambda item: curriculum.step_label(
         ladder, item.skill_id, item.kind, item.is_review)
     templates.env.filters["when"] = when
@@ -209,10 +211,101 @@ def create_app(
 
     # ---------- kid ----------
 
+    def coming_next() -> curriculum.Skill | None:
+        """A skill he has not started that the next exercise will practise."""
+        try:
+            step, _ = service.plan_target(conn, ladder)
+        except ValueError:
+            return None
+        states = service.skill_states(conn, ladder)
+        if states[step.skill_id].status is curriculum.Status.NOT_STARTED:
+            return ladder.skill(step.skill_id)
+        return None
+
     @app.get("/kid")
     async def kid_today(request: Request, _: int = kid_only):
-        return render(request, "kid/today.html", exercises=service.kid_today(conn),
-                      is_final=is_final_submission)
+        exercises = service.kid_today(conn)
+        return render(request, "kid/today.html", exercises=exercises,
+                      is_final=is_final_submission, coming=coming_next(),
+                      open_count=sum(e.status is not Status.DONE for e in exercises))
+
+    @app.get("/kid/path")
+    async def kid_path(request: Request, _: int = kid_only):
+        states = service.skill_states(conn, ladder)
+        current = curriculum.current_level(ladder, states)
+        done = (curriculum.Status.KNOWN, curriculum.Status.CAN_DO)
+        can_do = [s for s in ladder.skills if states[s.id].status in done]
+        project_level = next((lv for lv in ladder.levels[ladder.levels.index(current):]
+                              if lv.capstone), None) if current else None
+        return render(request, "kid/path.html", states=states, current=current, can_do=can_do,
+                      project_level=project_level, done_statuses=done,
+                      project_name=curriculum.project_name(project_level.capstone)
+                      if project_level else "")
+
+    @app.post("/kid/exercise/{exercise_id}/not-today", dependencies=kid_post)
+    async def kid_not_today(request: Request, exercise_id: int):
+        exercise = exercise_or_404(exercise_id)
+        try:
+            service.postpone(conn, exercise_id)
+        except InvalidTransition:
+            return redirect("/kid", request, "This exercise cannot move now.")
+        runner.note(f"{exercise.title}: the kid moved it to tomorrow (Not today).")
+        return redirect("/kid", request, f'"{exercise.title}" is moved to tomorrow. That is OK.')
+
+    @app.post("/kid/one-today", dependencies=kid_post)
+    async def kid_one_today(request: Request):
+        moved = service.keep_one_today(conn)
+        if moved:
+            runner.note(f"The kid chose one exercise today. Moved to tomorrow: "
+                        f"{', '.join(e.title for e in moved)}.")
+        return redirect("/kid", request, "OK. Today there is one exercise. The others are "
+                        "for tomorrow.")
+
+    @app.post("/kid/exercise/{exercise_id}/predict", dependencies=[kid_only])
+    async def kid_predict(request: Request, exercise_id: int, form: FormData = form_dep):
+        here = f"/kid/exercise/{exercise_id}"
+        exercise_or_404(exercise_id)
+        try:
+            service.submit_prediction(conn, exercise_id, str(form.get("prediction", "")))
+        except ValueError as e:
+            return redirect(here, request, str(e), "problem")
+        except InvalidTransition:
+            return redirect(here, request, "You already answered this one.")
+        runner.changed(exercise_id)
+        return redirect(f"{here}#result", request)
+
+    @app.post("/kid/exercise/{exercise_id}/ran", dependencies=[kid_only])
+    async def kid_ran(request: Request, exercise_id: int, form: FormData = form_dep):
+        here = f"/kid/exercise/{exercise_id}"
+        exercise = exercise_or_404(exercise_id)
+        same = str(form.get("same", ""))
+        if same not in ("yes", "no"):
+            return redirect(here, request, "Choose yes or no.", "problem")
+        try:
+            service.set_ran_same(conn, exercise_id, same == "yes")
+        except InvalidTransition:
+            return redirect(here, request, "Write your answer first.", "problem")
+        if same == "no":
+            runner.note(f"{exercise.title}: the kid says his computer printed something "
+                        "different from the answer stored for this exercise. Check the answer "
+                        "on the exercise page.")
+        return redirect(f"{here}#result", request, "Thank you." if same == "yes" else
+                        f"Thank you. {config.parent_name} will look at it.")
+
+    @app.post("/kid/exercise/{exercise_id}/order", dependencies=[kid_only])
+    async def kid_order(request: Request, exercise_id: int, form: FormData = form_dep):
+        here = f"/kid/exercise/{exercise_id}"
+        exercise_or_404(exercise_id)
+        try:
+            chosen = [int(str(v)) for v in form.getlist("place")]
+            result = service.check_order(conn, exercise_id, chosen)
+        except ValueError:
+            return redirect(here, request, "Choose a line for every place.", "problem")
+        except InvalidTransition:
+            return redirect(here, request, "This exercise is finished.")
+        if result.solved or result.shown:
+            runner.changed(exercise_id)
+        return redirect(f"{here}#result", request)
 
     @app.get("/kid/badge")
     async def kid_badge(_: int = kid_only):
@@ -225,11 +318,19 @@ def create_app(
         feedback = service.feedback_for(conn, exercise.id)
         service.mark_feedback_seen(conn, exercise.id)
         submissions = service.submissions_for(conn, exercise.id)
+        skill = ladder.skill(exercise.skill_id) if exercise.skill_id else None
+        states = service.skill_states(conn, ladder) if skill else {}
         return render(
             request,
             "kid/exercise.html",
             status_code=status_code,
             exercise=exercise,
+            skill=skill,
+            level=ladder.level(skill.level_id) if skill else None,
+            steps_done=states[skill.id].steps_done if skill else frozenset(),
+            comparison=service.prediction_result(exercise) if exercise.kind == "predict" else None,
+            puzzle=service.puzzle(exercise) if exercise.kind == "parsons" else None,
+
             latest=feedback[-1] if feedback else None,
             earlier=feedback[:-1],
             last_code=submissions[-1].code if submissions else "",
@@ -347,10 +448,11 @@ def create_app(
         if (skill_id and ladder.skill(skill_id) is None) or kind not in curriculum.KINDS:
             return redirect("/parent", request, "Choose a skill and a kind from the lists.",
                             "problem")
-        if kind != "make" and not code.strip():
+        problem = kind_problem(kind, Idea(title, body, "", code, answer))
+        if problem:
             return redirect("/parent", request,
-                            f"A {curriculum.KIND_LABELS[kind]} exercise needs its program.",
-                            "problem")
+                            f"A {curriculum.KIND_LABELS[kind]} exercise is not complete: "
+                            f"{problem}.", "problem")
         service.create_exercise(conn, title, body, skill_id=skill_id, kind=kind, code=code,
                                 answer=answer)
         return redirect("/parent", request, f'Added "{title}". The kid can see it now.')
@@ -364,6 +466,8 @@ def create_app(
             "parent/exercise.html",
             exercise=exercise,
             asks_on_own=asks,
+            comparison=service.prediction_result(exercise) if exercise.kind == "predict" else None,
+            puzzle=service.puzzle(exercise) if exercise.kind == "parsons" else None,
             # The radio buttons show his saved answer, or the guess before there is one.
             on_own_guess=asks and (service.on_own_guess(conn, exercise)
                                    if exercise.on_own is None else exercise.on_own),

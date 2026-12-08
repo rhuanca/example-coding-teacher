@@ -118,3 +118,15 @@ meter { display: block; width: 100%; max-width: 24rem; height: 1.2rem; }
 fieldset.choice { border: 1px solid var(--field); border-radius: 0.5rem; margin: 1rem 0; }
 fieldset.choice label { font-weight: normal; }
 fieldset.choice input { width: auto; margin-right: 0.5rem; }
+
+/* Kid: where on the path, Predict, Order the lines */
+.path-step .where { font-weight: 600; margin: 0 0 0.5rem; }
+ol.step-boxes { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; padding: 0; margin: 0 0 0.75rem; }
+ol.step-boxes li { border: 2px solid var(--field); border-radius: 0.5rem; padding: 0.3rem 0.7rem; }
+ol.step-boxes li.done { border-color: var(--accent); }
+ol.step-boxes li.now { border-color: var(--accent); background: #eef6f8; font-weight: 600; }
+table.compare td code { white-space: pre; font-size: 1.05rem; }
+table.compare tr.first-difference td { background: #eef6f8; }
+table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+select { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+.coming { border-left: 4px solid var(--accent); }

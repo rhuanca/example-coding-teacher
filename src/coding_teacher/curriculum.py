@@ -16,6 +16,7 @@ Everything about progress is derived from those, nothing is stored:
   he can do never shrinks).
 """
 
+import re
 import tomllib
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -46,6 +47,7 @@ class Skill:
     keywords: tuple[str, ...]
     steps: tuple[str, ...]
     level_id: str
+    example: str = ""  # a few lines of code that show the skill (optional)
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,7 @@ class Ladder:
 # ---------- parsing ----------
 
 _LEVEL_KEYS = {"id", "title", "capstone", "max_lines", "skill"}
-_SKILL_KEYS = {"id", "title", "can_do", "keywords", "steps"}
+_SKILL_KEYS = {"id", "title", "can_do", "keywords", "steps", "example"}
 
 
 def parse_ladder(text: str) -> Ladder:
@@ -138,8 +140,11 @@ def _parse_skill(raw: dict, level_id: str, where: str) -> Skill:
         raise LadderError(f"{where}: steps must keep the order {', '.join(KINDS)}, each once")
     if steps[-1] != "make":
         raise LadderError(f"{where}: the last step must be \"make\"")
+    example = raw.get("example", "")
+    if not isinstance(example, str):
+        raise LadderError(f"{where}: example must be text")
     return Skill(skill_id, _text(raw, "title", where), _text(raw, "can_do", where),
-                 tuple(keywords), tuple(steps), level_id)
+                 tuple(keywords), tuple(steps), level_id, example.strip("\n"))
 
 
 def _text(raw: dict, key: str, where: str, allow_empty: bool = False) -> str:
@@ -307,6 +312,13 @@ def step_label(ladder: Ladder, skill_id: str | None, kind: str, review: bool = F
         return f"(removed skill) · {kind_text}"
     level = ladder.level(skill.level_id)
     return f"{level.id} {level.title} · {skill.title} · {kind_text}"
+
+
+def project_name(capstone: str) -> str:
+    """The short name of a level's project, for the kid: the text before the first
+    ':' or '.', without remarks in brackets ("My game, version 3")."""
+    name = re.split(r"[:.]", capstone, maxsplit=1)[0]
+    return re.sub(r"\s*\([^)]*\)", "", name).strip()
 
 
 def current_level(ladder: Ladder, states: dict[str, SkillState]) -> Level | None:

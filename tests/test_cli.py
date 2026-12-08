@@ -233,5 +233,29 @@ class MarkKnownCliTest(unittest.TestCase):
         self.assertIn("init-db", err)
 
 
+class ServeCliTest(unittest.TestCase):
+    """`teacher serve` wires the app; uvicorn itself is not started."""
+
+    def test_the_app_gets_the_ladder(self):
+        from coding_teacher import curriculum
+        from coding_teacher.web import app as web_app
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "t.db")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.main(["--db", path, "init-db"])
+        env = {"TEACHER_SESSION_SECRET": "s" * 40, "ANTHROPIC_API_KEY": "dummy-key-for-tests"}
+        with (mock.patch.dict(os.environ, env, clear=True),
+              mock.patch("uvicorn.run") as run,
+              mock.patch.object(web_app, "create_app", wraps=web_app.create_app) as create,
+              contextlib.redirect_stdout(io.StringIO())):
+            code = cli.main(["--db", path, "serve"])
+        self.assertEqual(code, 0)
+        self.assertIsInstance(create.call_args.args[4], curriculum.Ladder)
+        self.assertIsNone(create.call_args.kwargs["bot"])
+        run.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

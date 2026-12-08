@@ -42,11 +42,16 @@ class ProgressTestCase(unittest.TestCase):
         service.send_feedback(self.conn, ex, drafts if changes is None else changes, review.praise)
 
     def finish(self, ex, on_own=None, days_ago=0):
-        """Mark done (after one reviewed round), on a day `days_ago` before today."""
-        if service.get_exercise(self.conn, ex).status is Status.ASSIGNED:
-            service.kid_submit(self.conn, ex, "x = 1", None)
-            self.review(ex)
-        service.mark_done(self.conn, ex)
+        """Finish (a code exercise after one reviewed round, a Predict by answering it),
+        on a day `days_ago` before today."""
+        exercise = service.get_exercise(self.conn, ex)
+        if exercise.kind == "predict":
+            service.submit_prediction(self.conn, ex, "1")
+        else:
+            if exercise.status is Status.ASSIGNED:
+                service.kid_submit(self.conn, ex, "x = 1", None)
+                self.review(ex)
+            service.mark_done(self.conn, ex)
         self.conn.execute("UPDATE exercises SET done_at = datetime('now', ?) WHERE id = ?",
                           (f"-{days_ago} days", ex))
         self.conn.commit()
@@ -58,7 +63,8 @@ class AsksOnOwnTest(ProgressTestCase):
     def test_makes_and_reviews_on_the_ladder_ask(self):
         cases = {self.exercise(): True,
                  self.exercise(kind="predict"): False,
-                 self.exercise(kind="predict", is_review=True): True,
+                 self.exercise(kind="predict", is_review=True): False,  # never counts against
+                 self.exercise(kind="modify", is_review=True): True,
                  service.create_exercise(self.conn, "Pasted", "B"): False}
         for ex, asks in cases.items():
             with self.subTest(ex=ex):
@@ -184,7 +190,7 @@ class ProgressPageTest(ProgressTestCase):
         self.assertEqual(service.progress(self.conn, LADDER).mistakes[0].category, "logic")
 
     def test_reviews_and_weeks(self):
-        self.finish(self.exercise(kind="predict", is_review=True), on_own=False)
+        self.finish(self.exercise(kind="modify", is_review=True), on_own=False)
         self.finish(self.exercise(), days_ago=7)
         today = service.local_today()
         result = service.progress(self.conn, LADDER, today)

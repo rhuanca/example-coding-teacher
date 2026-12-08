@@ -196,6 +196,7 @@ def _serve(args: argparse.Namespace) -> int:
     if config.telegram_token:
         bot = ParentBot.create(config, conn, runner, suggest)
         runner.on_change = bot.exercise_changed
+        runner.on_note = bot.note
         print("Telegram bot: configured (the log says if it could not start)")
     else:
         print("Telegram bot: off (TELEGRAM_BOT_TOKEN not set)")
@@ -206,7 +207,8 @@ def _serve(args: argparse.Namespace) -> int:
               "Set TEACHER_ACCESS_TEAM_DOMAIN and TEACHER_ACCESS_AUD.", file=sys.stderr)
     else:
         print("Cloudflare Access check: off (local use)")
-    app = create_app(config, conn, runner, suggest, bot.running() if bot else None)
+    app = create_app(config, conn, runner, suggest, ladder,
+                     bot=bot.running() if bot else None)
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True)
     conn.close()
     return 0

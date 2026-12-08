@@ -15,6 +15,8 @@ log = logging.getLogger(__name__)
 
 # Called with an exercise id after a review ends or the kid sends the final version.
 OnChange = Callable[[int], Awaitable[None]]
+# Called with a short note for the parent that needs no action ("moved to tomorrow").
+OnNote = Callable[[str], Awaitable[None]]
 
 NOTIFY_ATTEMPTS = 3
 
@@ -29,6 +31,7 @@ class ReviewRunner:
         self.daily_cap = daily_cap
         self._tasks: set[asyncio.Task] = set()
         self.on_change: OnChange | None = None  # set by the Telegram bot, if there is one
+        self.on_note: OnNote | None = None  # likewise
         self.retry_seconds = 10.0
 
     def start(self, exercise_id: int) -> None:
@@ -38,6 +41,17 @@ class ReviewRunner:
     def changed(self, exercise_id: int) -> None:
         """Tell the parent's channel about a change that did not come from a review."""
         self._spawn(self._notify(exercise_id))
+
+    def note(self, text: str) -> None:
+        """Tell the parent's channel something quietly. Returns at once."""
+        if self.on_note is not None:
+            self._spawn(self._send_note(text))
+
+    async def _send_note(self, text: str) -> None:
+        try:
+            await self.on_note(text)
+        except Exception:
+            log.exception("could not send a note to the parent")
 
     def resume_unfinished(self) -> None:
         """After a restart, start the reviews that were cut off."""

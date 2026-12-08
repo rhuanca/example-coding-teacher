@@ -62,9 +62,15 @@ class InitDbTest(unittest.TestCase):
                           "VALUES (1, 1, '[\"Rename x.\"]', 'approved')")
         self.conn.commit()
         db.init_db(self.conn)
-        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 4)
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], db.SCHEMA_VERSION)
         row = self.conn.execute("SELECT message_to_kid, categories FROM feedback").fetchone()
         self.assertEqual(tuple(row), ('["Rename x."]', None))
+
+    def test_version_5_adds_the_kids_answers(self):
+        db.init_db(self.conn)
+        self.assertGreaterEqual(db.SCHEMA_VERSION, 5)
+        self.conn.execute("INSERT INTO exercises (title, body_md, source, kid_answer) "
+                          "VALUES ('t', 'b', 'ai', '{}')")
 
     def test_kind_and_marks_are_checked(self):
         db.init_db(self.conn)

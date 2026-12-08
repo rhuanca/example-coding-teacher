@@ -17,8 +17,32 @@
   {% endfor %}
 {%- endmacro %}
 
+{% macro letter(i) %}{{ "ABCDEFGHIJKL"[i] }}{% endmacro %}
+
 {% block content %}
-{# The order is the same in every step: status (when finished), task, message, action, back. #}
+{# The order is the same in every step: where on the path, status (when finished),
+   task, message, action, back. #}
+
+{% if skill %}
+<section class="card path-step">
+  <p class="where">{{ level.title }} · {{ skill.title }}{% if exercise.is_review %} · a short review{% endif %}</p>
+  {% if not exercise.is_review %}
+  <ol class="step-boxes" aria-label="Steps for this skill">
+    {% for kind in skill.steps %}
+    <li class="{% if kind == exercise.kind %}now{% elif kind in steps_done %}done{% endif %}">
+      {{ kind_labels[kind] }}{% if kind == exercise.kind %} (now){% elif kind in steps_done %} (done){% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  <p>Today you practise: {{ skill.can_do }}</p>
+  <details>
+    <summary>Words and an example</summary>
+    <p>Words: {% for word in skill.keywords %}<code>{{ word }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {% if skill.example %}{{ numbered(skill.example) }}{% endif %}
+  </details>
+</section>
+{% endif %}
 
 {% if exercise.status == Status.DONE %}
   <p class="card status">This exercise is finished. Well done.</p>
@@ -34,11 +58,98 @@
     {%- else %}<div class="gap"></div>{% endif %}
   {%- endfor %}
   </div>
-  {% if exercise.code %}
+  {% if exercise.code and exercise.kind != "parsons" %}
   <h3>The program</h3>
   {{ numbered(exercise.code) }}
   {% endif %}
 </section>
+
+{% if exercise.kind == "predict" %}
+<section class="card" id="result">
+  {% if exercise.status == Status.ASSIGNED %}
+    <h2>What will it print?</h2>
+    <form method="post" action="/kid/exercise/{{ exercise.id }}/predict">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <label for="prediction">Write each line the program prints, in order</label>
+      <textarea id="prediction" name="prediction" rows="6" spellcheck="false" autocapitalize="none"></textarea>
+      <button type="submit" class="primary" data-sending="Sending…">Show me what Python prints</button>
+    </form>
+  {% elif comparison and comparison.python %}
+    <h2>Your answer and what Python prints</h2>
+    <table class="compare">
+      <thead><tr><th scope="col">Line</th><th scope="col">Your answer</th><th scope="col">What Python prints</th></tr></thead>
+      <tbody>
+      {% for n, yours, python, first in comparison.rows() %}
+        <tr{% if first %} class="first-difference"{% endif %}>
+          <td>{{ n }}</td>
+          {% if first %}
+          <td><code>{{ yours[:comparison.column] }}<span class="diff">{{ yours[comparison.column:] or " " }}</span></code></td>
+          <td><code>{{ python[:comparison.column] }}<span class="diff">{{ python[comparison.column:] or " " }}</span></code></td>
+          {% else %}
+          <td><code>{{ yours }}</code></td><td><code>{{ python }}</code></td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p>{{ comparison.hint }}{% if not comparison.same %} The underline shows where it starts to be different.{% endif %}</p>
+  {% elif exercise.kid_answer %}
+    <h2>Your answer</h2>
+    <pre class="code">{{ exercise.kid_answer.prediction }}</pre>
+  {% endif %}
+  {% if exercise.kid_answer %}
+    {% if exercise.kid_answer.ran_same is none %}
+    <h3>Now run the program on your computer</h3>
+    <form method="post" action="/kid/exercise/{{ exercise.id }}/ran">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <p>Did your computer print the same as {% if comparison and comparison.python %}"What Python prints"{% else %}your answer{% endif %}?</p>
+      <button type="submit" name="same" value="yes">Yes, the same</button>
+      <button type="submit" name="same" value="no">No, something else</button>
+    </form>
+    {% else %}
+    <p class="small">You ran the program on your computer. Thank you.</p>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if exercise.kind == "parsons" and puzzle %}
+<section class="card" id="result">
+  {% if exercise.status == Status.ASSIGNED %}
+    <h2>Put the lines in order</h2>
+    <p>These are the lines of the program, mixed up. The spaces at the start of a line stay with the line.</p>
+    <pre class="code">{% for i in puzzle.mixed %}<span class="ln">{{ letter(loop.index0) }}</span> {{ puzzle.lines[i] }}
+{% endfor %}</pre>
+    {% if puzzle.last %}
+      <p>{{ puzzle.in_place }} of {{ puzzle.lines|length }} lines are in the right place. Check again.
+        You have {{ puzzle.tries_left }} {% if puzzle.tries_left == 1 %}try{% else %}tries{% endif %} left.</p>
+      <h3>Your order</h3>
+      <pre class="code">{% for i in puzzle.last %}<span class="ln">{{ "%2d"|format(loop.index) }}</span> {{ puzzle.lines[i] }}
+{% endfor %}</pre>
+    {% endif %}
+    <form method="post" action="/kid/exercise/{{ exercise.id }}/order">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {% for position in range(puzzle.lines|length) %}
+        <label for="place-{{ position }}">Line {{ position + 1 }}</label>
+        <select id="place-{{ position }}" name="place">
+          {% for i in puzzle.mixed %}
+          <option value="{{ i }}" {% if puzzle.last and puzzle.last[position] == i %}selected{% elif not puzzle.last and loop.index0 == position %}selected{% endif %}>{{ letter(loop.index0) }}: {{ puzzle.lines[i].strip() }}</option>
+          {% endfor %}
+        </select>
+      {% endfor %}
+      <button type="submit" class="primary" data-sending="Checking…">Check my order</button>
+    </form>
+  {% else %}
+    {% if puzzle.solved %}
+      <h2>All lines are in the right place</h2>
+    {% else %}
+      <h2>The program in the right order</h2>
+      <p>Read it line by line. Then type it on your computer and run it.</p>
+    {% endif %}
+    {{ numbered(puzzle.lines|join("\n")) }}
+  {% endif %}
+</section>
+{% endif %}
 
 {% if exercise.status == Status.FEEDBACK_SENT and latest %}
 <section class="card message">
@@ -47,7 +158,8 @@
 </section>
 {% endif %}
 
-{% if exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+{% if exercise.answered %}
+{% elif exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
 <section class="card">
   {% if exercise.status == Status.ASSIGNED %}
     <h2>Send your code</h2>
@@ -69,7 +181,7 @@
     <label for="code">Paste your code here</label>
     <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
     <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
-              aria-describedby="code-hint">{{ code }}</textarea>
+              aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else "") }}</textarea>
     <label for="file">Or choose your .py file</label>
     <p class="small" id="file-hint">If you choose a file, {{ parent_name }} gets the file. The box is not sent.</p>
     <input id="file" name="file" type="file" accept=".py,text/x-python" aria-describedby="file-hint">
@@ -78,7 +190,7 @@
   </form>
 </section>
 {% elif exercise.status != Status.DONE %}
-  <p class="card status">{{ parent_name }} is looking at your code. You do not need to do anything now.</p>
+  <p class="card status">{{ waiting_text }}</p>
   {% if last_code %}
   <details class="card">
     <summary>The code you sent</summary>

@@ -11,8 +11,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from importlib.resources import files
 
-from coding_teacher import core, curriculum
-from coding_teacher.core import Event, Status
+from coding_teacher import answers, core, curriculum
+from coding_teacher.core import Event, InvalidTransition, Status
 from coding_teacher.generator import Generated, Target
 from coding_teacher.reviewer import AIFailed, Review, ReviewFailed
 
@@ -50,6 +50,9 @@ class NotFound(Exception):
     pass
 
 
+ANSWERED_KINDS = ("predict", "parsons")
+
+
 @dataclass(frozen=True)
 class Exercise:
     id: int
@@ -66,6 +69,12 @@ class Exercise:
     answer: str = ""  # what it prints (predict), or the bug (fix): never shown to the kid
     on_own: bool | None = None  # the parent's "solved on his own?" (None: not asked/answered)
     done_at: str | None = None  # UTC text, as SQLite stores it
+    kid_answer: dict | None = None  # Predict / Order the lines: see schema_5.sql
+
+    @property
+    def answered(self) -> bool:
+        """Predict and Order the lines: the kid answers on the page, no code is sent."""
+        return self.kind in ANSWERED_KINDS
 
 
 @dataclass(frozen=True)
@@ -119,7 +128,7 @@ def load_ladder() -> curriculum.Ladder:
 
 
 _EXERCISE_COLUMNS = ("id, title, body_md, status, round, assigned_on, skill_id, kind, "
-                     "is_review, note, task_json, on_own, done_at")
+                     "is_review, note, task_json, on_own, done_at, kid_answer")
 
 
 def get_exercise(conn: sqlite3.Connection, exercise_id: int) -> Exercise:
@@ -378,6 +387,8 @@ def request_review_again(conn: sqlite3.Connection, exercise_id: int) -> None:
 def kid_submit(conn: sqlite3.Connection, exercise_id: int, code: str, filename: str | None) -> bool:
     """Store the kid's code. Returns True if it needs a review (False: final version)."""
     exercise = get_exercise(conn, exercise_id)
+    if exercise.answered:
+        raise InvalidTransition(f"a {exercise.kind} exercise is answered on the page")
     new_status, new_round = core.next_state(exercise.status, exercise.round, Event.KID_SUBMIT)
     with conn:
         _move(conn, exercise, Event.KID_SUBMIT)
@@ -581,6 +592,124 @@ def exercises_needing_review(conn: sqlite3.Connection) -> list[int]:
     return [r[0] for r in conn.execute("SELECT id FROM exercises WHERE status = 'reviewing'")]
 
 
+# ---------- kid: Predict and Order the lines (checked here, no AI) ----------
+
+
+def _answerable(conn: sqlite3.Connection, exercise_id: int, kind: str) -> Exercise:
+    exercise = get_exercise(conn, exercise_id)
+    if exercise.kind != kind:
+        raise InvalidTransition(f"not a {kind} exercise")
+    return exercise
+
+
+def _save_answer(conn: sqlite3.Connection, exercise: Exercise, answer: dict,
+                 finished: bool) -> None:
+    with conn:
+        conn.execute("UPDATE exercises SET kid_answer = ? WHERE id = ?",
+                     (json.dumps(answer), exercise.id))
+        if finished:
+            _move(conn, exercise, Event.KID_ANSWER)
+
+
+def submit_prediction(conn: sqlite3.Connection, exercise_id: int, prediction: str) -> None:
+    """The kid's prediction finishes a Predict exercise. Raises ValueError if it is
+    empty, InvalidTransition if it was already answered."""
+    exercise = _answerable(conn, exercise_id, "predict")
+    if not prediction.strip():
+        raise ValueError("Write what you think the program prints.")
+    core.next_state(exercise.status, exercise.round, Event.KID_ANSWER)  # raises if answered
+    _save_answer(conn, exercise, {"prediction": prediction, "ran_same": None}, finished=True)
+
+
+def prediction_result(exercise: Exercise) -> answers.Comparison | None:
+    """His prediction next to what Python prints, once he has answered."""
+    if not exercise.kid_answer:
+        return None
+    return answers.compare(exercise.kid_answer["prediction"], exercise.answer)
+
+
+def set_ran_same(conn: sqlite3.Connection, exercise_id: int, same: bool) -> None:
+    """His answer to "Run it on your computer. Did it print the same?" """
+    exercise = _answerable(conn, exercise_id, "predict")
+    if exercise.kid_answer is None:
+        raise InvalidTransition("no prediction yet")
+    _save_answer(conn, exercise, {**exercise.kid_answer, "ran_same": same}, finished=False)
+
+
+@dataclass(frozen=True)
+class Puzzle:
+    """An Order-the-lines exercise as the kid sees it."""
+
+    lines: list[str]  # the program's lines, in the right order
+    mixed: list[int]  # the order they are shown in (indexes into `lines`)
+    tries: list[list[int]]  # his checks so far
+    shown: bool  # the right order was shown after the last try
+
+    @property
+    def last(self) -> list[int] | None:
+        return self.tries[-1] if self.tries else None
+
+    @property
+    def in_place(self) -> int:
+        return answers.lines_in_place(self.last, self.lines) if self.last else 0
+
+    @property
+    def solved(self) -> bool:
+        return self.last is not None and self.in_place == len(self.lines)
+
+    @property
+    def tries_left(self) -> int:
+        return max(answers.PARSONS_TRIES - len(self.tries), 0)
+
+
+def puzzle(exercise: Exercise) -> Puzzle:
+    lines = answers.program_lines(exercise.code)
+    answer = exercise.kid_answer or {}
+    # Mixed once and for good: the same order every time the page is opened.
+    return Puzzle(lines, answers.shuffled_order(len(lines), exercise.id),
+                  answer.get("tries", []), answer.get("shown", False))
+
+
+def check_order(conn: sqlite3.Connection, exercise_id: int, chosen: list[int]) -> Puzzle:
+    """One check of his order. All lines in place, or the last try, finishes it (the
+    last try shows the right order). Raises ValueError for an incomplete choice."""
+    exercise = _answerable(conn, exercise_id, "parsons")
+    core.next_state(exercise.status, exercise.round, Event.KID_ANSWER)  # raises if finished
+    before = puzzle(exercise)
+    if len(chosen) != len(before.lines) or not all(0 <= i < len(before.lines) for i in chosen):
+        raise ValueError("Choose a line for every place.")
+    tries = [*before.tries, chosen]
+    solved = answers.lines_in_place(chosen, before.lines) == len(before.lines)
+    finished = solved or len(tries) >= answers.PARSONS_TRIES
+    _save_answer(conn, exercise, {"tries": tries, "shown": finished and not solved},
+                 finished=finished)
+    return puzzle(get_exercise(conn, exercise_id))
+
+
+# ---------- kid: "not today" ----------
+
+
+def postpone(conn: sqlite3.Connection, exercise_id: int) -> None:
+    """Move an exercise to tomorrow, with no penalty. Only when it is the kid's turn."""
+    exercise = get_exercise(conn, exercise_id)
+    if exercise.status not in (Status.ASSIGNED, Status.FEEDBACK_SENT):
+        raise InvalidTransition("not the kid's turn")
+    tomorrow = local_today() + timedelta(days=1)
+    with conn:
+        conn.execute("UPDATE exercises SET assigned_on = ? WHERE id = ?",
+                     (tomorrow.isoformat(), exercise_id))
+
+
+def keep_one_today(conn: sqlite3.Connection) -> list[Exercise]:
+    """A hard day: keep only the first open exercise for today; move the others where
+    it is his turn to tomorrow. Returns the moved ones."""
+    open_now = [e for e in kid_today(conn) if e.status is not Status.DONE]
+    moved = [e for e in open_now[1:] if e.status in (Status.ASSIGNED, Status.FEEDBACK_SENT)]
+    for e in moved:
+        postpone(conn, e.id)
+    return moved
+
+
 # ---------- "solved on his own?", history and progress (parent pages) ----------
 
 RECENT_DAYS = 30  # "recurring mistakes": the last 30 days against earlier
@@ -589,9 +718,11 @@ WEEKS_SHOWN = 8
 
 
 def asks_on_own(exercise: Exercise) -> bool:
-    """Does finishing this exercise ask "solved on his own?" Makes and reviews on the
-    ladder do: the answer decides can-do and the next review."""
-    return exercise.skill_id is not None and (exercise.kind == "make" or exercise.is_review)
+    """Does finishing this exercise ask "solved on his own?" Makes and code reviews
+    on the ladder do: the answer decides can-do and the next review. A Predict or
+    Order-the-lines review never does: it never counts against him."""
+    return exercise.skill_id is not None and (
+        exercise.kind == "make" or (exercise.is_review and not exercise.answered))
 
 
 def sent_categories(conn: sqlite3.Connection, exercise_id: int) -> list[str]:
@@ -627,9 +758,9 @@ def waiting_for_on_own(conn: sqlite3.Connection) -> list[Exercise]:
     rows = conn.execute(
         f"SELECT {_EXERCISE_COLUMNS} FROM exercises "  # noqa: S608 (fixed text)
         "WHERE status = 'done' AND on_own IS NULL AND skill_id IS NOT NULL "
-        "AND (kind = 'make' OR is_review = 1) ORDER BY done_at, id"
+        "ORDER BY done_at, id"
     ).fetchall()
-    return [_exercise(r) for r in rows]
+    return [e for e in map(_exercise, rows) if asks_on_own(e)]
 
 
 def _local_day(utc_text: str) -> date:
@@ -754,6 +885,7 @@ def _exercise(row: sqlite3.Row) -> Exercise:
         row["id"], row["title"], row["body_md"], Status(row["status"]), row["round"],
         row["assigned_on"], row["skill_id"], row["kind"], bool(row["is_review"]), row["note"],
         *_task(row), None if row["on_own"] is None else bool(row["on_own"]), row["done_at"],
+        json.loads(row["kid_answer"]) if row["kid_answer"] else None,
     )
 
 

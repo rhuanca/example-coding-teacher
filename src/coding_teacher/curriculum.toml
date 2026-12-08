@@ -16,6 +16,8 @@
 #     predict, modify, make; "fix" only where beginners often go wrong;
 #     "parsons" only where the order or indentation of lines is the hard part.
 #   - `can_do` is shown to the kid as written: literal, starts with "I can".
+#   - `example` (optional): a few lines of code that show the skill. The kid
+#     sees it under "Words and an example", and on the "Coming next" card.
 #   - `max_lines` is about how long the capstone program of this level is.
 #   - `capstone` is split into milestones; each milestone is a program that runs.
 #
@@ -49,6 +51,9 @@ max_lines = 20
   title = "print and input"
   can_do = "I can show text with print and ask a question with input."
   keywords = ["print", "input"]
+  example = '''
+name = input("What is your name? ")
+print("Hello", name)'''
   steps = ["predict", "make"]
 
   [[level.skill]]
@@ -56,6 +61,10 @@ max_lines = 20
   title = "variables"
   can_do = "I can keep a value in a variable and change it."
   keywords = ["=", "int", "str"]
+  example = '''
+score = 10
+score = score + 5
+print(score)'''
   steps = ["predict", "make"]
 
   [[level.skill]]
@@ -63,6 +72,9 @@ max_lines = 20
   title = "for loops with range"
   can_do = "I can repeat code with for and range."
   keywords = ["for", "range"]
+  example = '''
+for n in range(3):
+    print("Step", n)'''
   steps = ["predict", "make"]
 
   [[level.skill]]
@@ -70,6 +82,12 @@ max_lines = 20
   title = "if and else"
   can_do = "I can choose what the program does with if and else."
   keywords = ["if", "else", "==", "<", ">"]
+  example = '''
+age = 9
+if age > 7:
+    print("You can ride")
+else:
+    print("Not yet")'''
   steps = ["predict", "make"]
 
   [[level.skill]]
@@ -77,6 +95,9 @@ max_lines = 20
   title = "simple and"
   can_do = "I can check two things at once with and."
   keywords = ["and"]
+  example = '''
+if age > 7 and height > 120:
+    print("You can ride")'''
   steps = ["predict", "make"]
 
   [[level.skill]]
@@ -84,6 +105,10 @@ max_lines = 20
   title = "basic lists"
   can_do = "I can make a list and go through it with for."
   keywords = ["[ ]", "for item in list"]
+  example = '''
+pets = ["cat", "dog", "fish"]
+for pet in pets:
+    print(pet)'''
   steps = ["predict", "make"]
 
 [[level]]
@@ -97,6 +122,9 @@ max_lines = 25
   title = "f-strings"
   can_do = "I can put values inside text with an f-string."
   keywords = ["f\"...{x}...\""]
+  example = '''
+name = "Sam"
+print(f"Hello {name}, you have {3 + 2} points")'''
   steps = ["predict", "modify", "make"]
 
   [[level.skill]]
@@ -104,6 +132,13 @@ max_lines = 25
   title = "elif"
   can_do = "I can choose between more than two cases with elif."
   keywords = ["if", "elif", "else"]
+  example = '''
+if score > 90:
+    print("A")
+elif score > 70:
+    print("B")
+else:
+    print("C")'''
   steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -111,6 +146,11 @@ max_lines = 25
   title = "and, or, not"
   can_do = "I can join conditions with and, or and not."
   keywords = ["and", "or", "not", "True", "False"]
+  example = '''
+if day == "Sat" or day == "Sun":
+    print("Weekend")
+if not raining:
+    print("Go outside")'''
   steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -118,6 +158,12 @@ max_lines = 25
   title = "an if inside an if"
   can_do = "I can put an if inside another if."
   keywords = ["if", "indentation"]
+  example = '''
+if age > 7:
+    if height > 120:
+        print("You can ride")
+    else:
+        print("Too short")'''
   steps = ["predict", "modify", "make"]
 
 [[level]]
@@ -131,6 +177,11 @@ max_lines = 35
   title = "counting and adding up"
   can_do = "I can count and add up numbers in a loop."
   keywords = ["count = count + 1", "total = total + x", "+="]
+  example = '''
+total = 0
+for n in [4, 5, 6]:
+    total += n
+print(total)'''
   steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -138,6 +189,11 @@ max_lines = 35
   title = "while loops"
   can_do = "I can repeat code while a condition is True."
   keywords = ["while", "condition"]
+  example = '''
+n = 1
+while n < 100:
+    n = n * 2
+print(n)'''
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -145,6 +201,11 @@ max_lines = 35
   title = "break"
   can_do = "I can stop a loop early with break."
   keywords = ["break", "while True"]
+  example = '''
+while True:
+    answer = input("Type stop: ")
+    if answer == "stop":
+        break'''
   steps = ["predict", "modify", "make"]
 
   [[level.skill]]
@@ -152,6 +213,10 @@ max_lines = 35
   title = "random numbers"
   can_do = "I can make the computer choose a random number."
   keywords = ["import random", "random.randint", "random.choice"]
+  example = '''
+import random
+number = random.randint(1, 6)
+print(number)'''
   steps = ["predict", "modify", "make"]
 
 [[level]]
@@ -165,6 +230,11 @@ max_lines = 45
   title = "making a function"
   can_do = "I can make my own function with def and call it."
   keywords = ["def", "call", "()"]
+  example = '''
+def say_hello():
+    print("Hello")
+
+say_hello()'''
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -172,6 +242,11 @@ max_lines = 45
   title = "parameters"
   can_do = "I can give values to a function with parameters."
   keywords = ["def name(a, b)", "argument", "parameter"]
+  example = '''
+def greet(name):
+    print("Hello", name)
+
+greet("Sam")'''
   steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -179,6 +254,11 @@ max_lines = 45
   title = "return"
   can_do = "I can send a value back from a function with return."
   keywords = ["return"]
+  example = '''
+def double(n):
+    return n * 2
+
+print(double(4))'''
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
 [[level]]
@@ -192,6 +272,11 @@ max_lines = 50
   title = "adding and removing"
   can_do = "I can add and remove items in a list."
   keywords = ["append", "remove", "pop"]
+  example = '''
+pets = ["cat"]
+pets.append("dog")
+pets.remove("cat")
+print(pets)'''
   steps = ["predict", "modify", "make"]
 
   [[level.skill]]
@@ -199,6 +284,11 @@ max_lines = 50
   title = "len and in"
   can_do = "I can count the items in a list and check if an item is in it."
   keywords = ["len", "in"]
+  example = '''
+pets = ["cat", "dog"]
+print(len(pets))
+if "dog" in pets:
+    print("We have a dog")'''
   steps = ["predict", "modify", "make"]
 
   [[level.skill]]
@@ -206,6 +296,10 @@ max_lines = 50
   title = "positions in a list"
   can_do = "I can use the position of each item in a list."
   keywords = ["list[0]", "range(len(list))", "index"]
+  example = '''
+pets = ["cat", "dog"]
+for i in range(len(pets)):
+    print(i, pets[i])'''
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -213,6 +307,11 @@ max_lines = 50
   title = "total and biggest by hand"
   can_do = "I can find the total and the biggest number in a list with a loop."
   keywords = ["total", "biggest", "for"]
+  example = '''
+biggest = nums[0]
+for n in nums:
+    if n > biggest:
+        biggest = n'''
   steps = ["predict", "fix", "modify", "make"]
 
 [[level]]
@@ -226,6 +325,11 @@ max_lines = 70
   title = "a menu loop"
   can_do = "I can show a menu again and again until the user chooses Quit."
   keywords = ["while True", "menu", "break"]
+  example = '''
+while True:
+    choice = input("1 play, 2 quit: ")
+    if choice == "2":
+        break'''
   steps = ["predict", "parsons", "modify", "make"]
 
   [[level.skill]]
@@ -233,6 +337,10 @@ max_lines = 70
   title = "checking what the user types"
   can_do = "I can ask again until the user types something valid."
   keywords = ["isdigit", "while", "input"]
+  example = '''
+text = input("A number: ")
+while not text.isdigit():
+    text = input("Please type digits: ")'''
   steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -240,6 +348,12 @@ max_lines = 70
   title = "one function per menu choice"
   can_do = "I can give each menu choice its own function."
   keywords = ["def", "menu", "call"]
+  example = '''
+def play():
+    print("Playing")
+
+if choice == "1":
+    play()'''
   steps = ["predict", "modify", "make"]
 
 [[level]]
@@ -253,6 +367,10 @@ max_lines = 70
   title = "text methods"
   can_do = "I can change text with upper, lower, strip and split."
   keywords = ["upper", "lower", "strip", "split"]
+  example = '''
+text = "  Hello World "
+print(text.strip().lower())
+print("a,b,c".split(","))'''
   steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -260,6 +378,11 @@ max_lines = 70
   title = "letters in a word"
   can_do = "I can go through the letters of a word and use one letter by its position."
   keywords = ["for letter in word", "word[0]", "len(word)"]
+  example = '''
+word = "train"
+for letter in word:
+    print(letter)
+print(word[0], len(word))'''
   steps = ["predict", "fix", "modify", "make"]
 
 [[level]]
@@ -273,6 +396,9 @@ max_lines = 90
   title = "a list of lists"
   can_do = "I can keep a grid in a list of lists and read one square."
   keywords = ["grid[row][col]", "[[ ], [ ]]"]
+  example = '''
+grid = [[1, 2], [3, 4]]
+print(grid[1][0])'''
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -280,6 +406,10 @@ max_lines = 90
   title = "a loop inside a loop"
   can_do = "I can go through every square of a grid with two loops."
   keywords = ["for row", "for col"]
+  example = '''
+for row in range(2):
+    for col in range(3):
+        print(row, col)'''
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -287,6 +417,9 @@ max_lines = 90
   title = "checking rows and columns"
   can_do = "I can check a whole row, column or diagonal of a grid."
   keywords = ["row", "column", "diagonal"]
+  example = '''
+if grid[0][0] == grid[0][1] == grid[0][2]:
+    print("Same in the first row")'''
   steps = ["predict", "modify", "make"]
 
 [[level]]
@@ -300,6 +433,10 @@ max_lines = 100
   title = "dictionaries"
   can_do = "I can keep values by name in a dictionary."
   keywords = ["{ }", "key", "value", "d[key]"]
+  example = '''
+ages = {"Sam": 9, "Ana": 11}
+print(ages["Sam"])
+ages["Leo"] = 7'''
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
   [[level.skill]]
@@ -307,6 +444,9 @@ max_lines = 100
   title = "looping over a dictionary"
   can_do = "I can go through every key and value of a dictionary."
   keywords = ["for key in d", "items"]
+  example = '''
+for name, age in ages.items():
+    print(name, age)'''
   steps = ["predict", "modify", "make"]
 
   [[level.skill]]
@@ -314,6 +454,10 @@ max_lines = 100
   title = "lists inside dictionaries"
   can_do = "I can keep a list inside a dictionary and use it."
   keywords = ["d[key][0]", "d[key].append"]
+  example = '''
+scores = {"Sam": [3, 5]}
+scores["Sam"].append(4)
+print(scores["Sam"][0])'''
   steps = ["predict", "fix", "modify", "make"]
 
 [[level]]
@@ -327,6 +471,12 @@ max_lines = 150
   title = "planning with functions"
   can_do = "I can plan a program as a list of functions before I write it."
   keywords = ["plan", "def", "main", "pass"]
+  example = '''
+def ask_move():
+    pass
+
+def main():
+    ask_move()'''
   steps = ["parsons", "modify", "make"]
 
   [[level.skill]]
@@ -334,4 +484,9 @@ max_lines = 150
   title = "testing each function"
   can_do = "I can test each function on its own before I join them."
   keywords = ["test", "print", "call"]
+  example = '''
+def double(n):
+    return n * 2
+
+print(double(3) == 6)'''
   steps = ["predict", "fix", "make"]
