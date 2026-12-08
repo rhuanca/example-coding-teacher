@@ -18,21 +18,24 @@ from coding_teacher.reviewer import (
     review_code,
 )
 
+CHANGE_1 = {
+    "category": "structure",
+    "line_hint": "lines 1-5",
+    "why_for_parent": "All code is at top level.",
+    "draft_for_kid": "Put lines 1 to 5 inside a function called main.",
+}
+CHANGE_2 = {
+    "category": "naming",
+    "line_hint": "line 2",
+    "why_for_parent": "x says nothing.",
+    "draft_for_kid": "On line 2, rename x to total.",
+}
 GOOD_REPLY = {
     "parent_summary": "Works. Next: functions.",
-    "first": {
-        "category": "structure",
-        "line_hint": "lines 1-5",
-        "why_for_parent": "All code is at top level.",
-        "draft_for_kid": "Put lines 1 to 5 inside a function called main.",
-    },
-    "second": {
-        "category": "naming",
-        "line_hint": "line 2",
-        "why_for_parent": "x says nothing.",
-        "draft_for_kid": "On line 2, rename x to total.",
-    },
+    "praise": " Line 4 adds each number to the total. ",
+    "changes": [CHANGE_1, CHANGE_2],
 }
+LEVEL = "Knows: if and else.\nNot learned yet, so do not use: making a function."
 
 
 def fake_response(text=None, stop_reason="end_turn"):
@@ -81,27 +84,44 @@ class CodeFactsTest(unittest.TestCase):
 
 class PromptTest(unittest.TestCase):
     def test_code_is_numbered_and_delimited(self):
-        msg = build_user_message("Add numbers", "a = 1\nb = 2", 1, [])
+        msg = build_user_message("Add numbers", "a = 1\nb = 2", 1, [], LEVEL)
         self.assertIn("<child_code>\n  1 | a = 1\n  2 | b = 2\n</child_code>", msg)
         self.assertIn("<exercise>\nAdd numbers\n</exercise>", msg)
 
     def test_round_two_includes_earlier_feedback(self):
-        msg = build_user_message("t", "x = 1", 2, ["Change 1 of 1: rename x"])
+        msg = build_user_message("t", "x = 1", 2, ["Change 1 of 1: rename x"], LEVEL)
         self.assertIn("round 2", msg)
         self.assertIn("rename x", msg)
         self.assertIn("Do not ask for the same change again", msg)
 
-    def test_schema_forces_exactly_two_suggestions(self):
-        self.assertEqual(REVIEW_SCHEMA["required"], ["parent_summary", "first", "second"])
+    def test_says_what_the_child_knows(self):
+        msg = build_user_message("t", "x = 1", 1, [], LEVEL)
+        self.assertIn(f"<child_level>\n{LEVEL}\n</child_level>", msg)
+        self.assertIn("not learned yet", reviewer.SYSTEM_PROMPT)
+        self.assertNotIn("knows variables, functions", reviewer.SYSTEM_PROMPT)
+
+    def test_schema_asks_for_praise_and_a_list_of_changes(self):
+        self.assertEqual(REVIEW_SCHEMA["required"], ["parent_summary", "praise", "changes"])
+        self.assertEqual(REVIEW_SCHEMA["properties"]["changes"]["type"], "array")
         self.assertFalse(REVIEW_SCHEMA["additionalProperties"])
+        self.assertIn("zero, one or two", reviewer.SYSTEM_PROMPT)
 
 
 class ParseResponseTest(unittest.TestCase):
     def test_good_reply(self):
         review = parse_response(fake_response(json.dumps(GOOD_REPLY)))
-        self.assertEqual(review.first.category, "structure")
-        self.assertEqual(review.second.draft_for_kid, "On line 2, rename x to total.")
+        self.assertEqual(review.praise, "Line 4 adds each number to the total.")
+        self.assertEqual(review.changes[0].category, "structure")
+        self.assertEqual(review.changes[1].draft_for_kid, "On line 2, rename x to total.")
         self.assertEqual((review.input_tokens, review.output_tokens), (321, 123))
+
+    def test_no_change_is_a_good_reply(self):
+        review = parse_response(fake_response(json.dumps({**GOOD_REPLY, "changes": []})))
+        self.assertEqual(review.changes, ())
+
+    def test_at_most_two_changes_are_kept(self):
+        three = {**GOOD_REPLY, "changes": [CHANGE_1, CHANGE_2, CHANGE_1]}
+        self.assertEqual(len(parse_response(fake_response(json.dumps(three))).changes), 2)
 
     def test_refusal(self):
         with self.assertRaisesRegex(ReviewFailed, "declined"):
@@ -116,7 +136,9 @@ class ParseResponseTest(unittest.TestCase):
             parse_response(fake_response(None))
 
     def test_bad_json_and_missing_field(self):
-        for text in ["not json", json.dumps({"parent_summary": "x"})]:
+        bad_change = {**GOOD_REPLY, "changes": [{"category": "naming"}]}
+        for text in ["not json", json.dumps({"parent_summary": "x"}), json.dumps(bad_change),
+                     json.dumps({**GOOD_REPLY, "changes": "none"})]:
             with self.subTest(text=text), self.assertRaisesRegex(ReviewFailed, "format"):
                 parse_response(fake_response(text))
 
@@ -124,7 +146,7 @@ class ParseResponseTest(unittest.TestCase):
 class ReviewCodeTest(unittest.TestCase):
     def test_request_shape(self):
         client = FakeClient(response=fake_response(json.dumps(GOOD_REPLY)))
-        asyncio.run(review_code(client, "claude-opus-5-5", "task", "x = 1", 1, []))
+        asyncio.run(review_code(client, "claude-opus-5-5", "task", "x = 1", 1, [], LEVEL))
         kw = client.kwargs
         self.assertEqual(kw["model"], "claude-opus-5-5")
         self.assertEqual(kw["output_config"]["format"]["schema"], REVIEW_SCHEMA)
@@ -133,6 +155,7 @@ class ReviewCodeTest(unittest.TestCase):
         self.assertEqual(kw["betas"], ["server-side-fallback-2026-07-01"])
         self.assertEqual(kw["fallbacks"], "default")
         self.assertIn("x = 1", kw["messages"][0]["content"])
+        self.assertIn(LEVEL, kw["messages"][0]["content"])
 
     def test_api_errors_become_review_failed(self):
         request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
@@ -145,7 +168,7 @@ class ReviewCodeTest(unittest.TestCase):
         ]
         for error in errors:
             with self.subTest(error=type(error).__name__), self.assertRaises(ReviewFailed):
-                asyncio.run(review_code(FakeClient(error=error), "m", "t", "x", 1, []))
+                asyncio.run(review_code(FakeClient(error=error), "m", "t", "x", 1, [], LEVEL))
 
 
 class CredentialTest(unittest.TestCase):

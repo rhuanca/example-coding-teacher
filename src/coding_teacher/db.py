@@ -9,7 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 
 # One file per schema version, applied in order. Each sets PRAGMA user_version.
-SCHEMA_FILES = ["schema.sql", "schema_2.sql"]
+SCHEMA_FILES = ["schema.sql", "schema_2.sql", "schema_3.sql"]
 SCHEMA_VERSION = len(SCHEMA_FILES)
 
 

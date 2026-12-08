@@ -3,6 +3,22 @@
 {% block title %}{% if needs_you %}({{ needs_you|length }}) {% endif %}Exercises{% endblock %}
 {% block heading %}Exercises{% endblock %}
 
+{% macro skill_options(blank) -%}
+  <option value="">{{ blank }}</option>
+  {% for level in ladder.levels %}
+  <optgroup label="{{ level.id }} {{ level.title }}">
+    {% for skill in level.skills %}<option value="{{ skill.id }}">{{ skill.title }}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+{%- endmacro %}
+
+{% macro kind_options(blank, selected="") -%}
+  {% if blank %}<option value="">{{ blank }}</option>{% endif %}
+  {% for kind, label in kind_labels.items() %}<option value="{{ kind }}" {% if kind == selected %}selected{% endif %}>{{ label }}</option>{% endfor %}
+{%- endmacro %}
+
+{% macro lines(text) %}{{ text.splitlines()|length + text|length // 70 + 1 }}{% endmacro %}
+
 {% macro step(e) -%}
   {{ labels[e.status] }}{% if e.round and e.round <= MAX_ROUNDS %} · round {{ e.round }} of {{ MAX_ROUNDS }}{% endif %}
 {%- endmacro %}
@@ -32,13 +48,23 @@
   <form method="post" action="/parent/drafts/{{ d.id }}/add" class="draft">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <h3>Suggestion {{ loop.index }} of {{ drafts|length }}</h3>
+    {% if d.skill_id %}<p class="small">{{ d|step_label }}</p>{% endif %}
     <p class="small task">Why (only you see this): {{ d.note }}</p>
     <label for="draft-title-{{ d.id }}">Title</label>
     <input id="draft-title-{{ d.id }}" name="title" value="{{ d.title }}" required>
     <label for="draft-body-{{ d.id }}">Task, as the kid will read it</label>
-    <textarea id="draft-body-{{ d.id }}" name="body" required
-      rows="{{ d.body_md.splitlines()|length + d.body_md|length // 70 + 1 }}">{{ d.body_md }}</textarea>
-    <p class="small">Check the expected output before you add it. The AI can get it wrong.</p>
+    <textarea id="draft-body-{{ d.id }}" name="body" required rows="{{ lines(d.body_md) }}">{{ d.body_md }}</textarea>
+    {% if d.code %}
+    <label for="draft-code-{{ d.id }}">The program that comes with it</label>
+    <textarea id="draft-code-{{ d.id }}" name="code" class="code" spellcheck="false"
+      rows="{{ lines(d.code) }}">{{ d.code }}</textarea>
+    {% endif %}
+    {% if d.answer %}
+    <label for="draft-answer-{{ d.id }}">{% if d.kind == "fix" %}The bug (only you see this){% else %}What it prints (only you see this){% endif %}</label>
+    <textarea id="draft-answer-{{ d.id }}" name="answer" class="code" spellcheck="false"
+      rows="{{ lines(d.answer) }}">{{ d.answer }}</textarea>
+    {% endif %}
+    <p class="small">Check the program and the expected output before you add it. The AI can get them wrong.</p>
     <button type="submit" class="primary" data-sending="Adding…">Add for the kid</button>
     <button type="submit" formaction="/parent/drafts/{{ d.id }}/discard" formnovalidate
       data-sending="Discarding…">Discard</button>
@@ -46,13 +72,27 @@
   {% else %}
   <p>No suggestions waiting.</p>
   {% endfor %}
+  {% if drafts|length > 1 %}
+  <form method="post" action="/parent/drafts/add-all">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit" data-sending="Adding…">Add all {{ drafts|length }} as they are</button>
+  </form>
+  {% endif %}
 
   <form method="post" action="/parent/drafts">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <label for="topic">Topic (optional)</label>
-    <input id="topic" name="topic" placeholder="For example: lists, or loops with if">
-    <p class="small">The AI looks at past exercises and your recent messages to the kid,
-      and writes 2 new exercises. Nothing reaches the kid until you add it.</p>
+    <p>Next step: {{ next_step }}</p>
+    <details>
+      <summary>Choose another skill or kind</summary>
+      <label for="suggest-skill">Skill</label>
+      <select id="suggest-skill" name="skill_id">{{ skill_options("The next step (recommended)") }}</select>
+      <label for="suggest-kind">Kind</label>
+      <select id="suggest-kind" name="kind">{{ kind_options("The skill's next kind") }}</select>
+    </details>
+    <label for="topic">Extra wish (optional)</label>
+    <input id="topic" name="topic" placeholder="For example: about trains, or use a list of names">
+    <p class="small">The AI writes 2 exercises for this step. It sees what the kid has learned,
+      past exercises and your recent messages. Nothing reaches the kid until you add it.</p>
     {% if calls_today < cap %}
     <p class="small">Uses 1 AI call. {{ cap - calls_today }} left today (reviews use them too).</p>
     <button type="submit" data-sending="Asking the AI… this can take up to a minute">
@@ -72,6 +112,14 @@
     <input id="title" name="title" required>
     <label for="body">Task, as the kid will read it</label>
     <textarea id="body" name="body" rows="8" required></textarea>
+    <label for="add-skill">Skill</label>
+    <select id="add-skill" name="skill_id">{{ skill_options("Not on the path") }}</select>
+    <label for="add-kind">Kind</label>
+    <select id="add-kind" name="kind">{{ kind_options("", "make") }}</select>
+    <label for="add-code">The program that comes with it (not for Make it)</label>
+    <textarea id="add-code" name="code" class="code" rows="6" spellcheck="false"></textarea>
+    <label for="add-answer">What it prints, or the bug (only you see this)</label>
+    <textarea id="add-answer" name="answer" class="code" rows="3" spellcheck="false"></textarea>
     <button type="submit" class="primary" data-sending="Adding…">Add exercise</button>
   </form>
 </section>
@@ -80,11 +128,12 @@
   {% if exercises %}
   <table>
     <caption><h2>All exercises</h2><span class="small">Newest first</span></caption>
-    <thead><tr><th scope="col">Exercise</th><th scope="col">Assigned</th><th scope="col">Step</th></tr></thead>
+    <thead><tr><th scope="col">Exercise</th><th scope="col">On the path</th><th scope="col">Assigned</th><th scope="col">Step</th></tr></thead>
     <tbody>
     {% for e in exercises %}
       <tr>
         <td><a href="/parent/exercise/{{ e.id }}">{{ e.title }}</a></td>
+        <td>{{ e|step_label }}</td>
         <td>{{ e.assigned_on }}</td>
         <td>{{ step(e) }}</td>
       </tr>

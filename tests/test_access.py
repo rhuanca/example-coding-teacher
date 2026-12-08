@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from coding_teacher.runner import ReviewRunner
 from coding_teacher.web.access import HEADER, AccessDenied, AccessVerifier, certs_url
 from coding_teacher.web.app import create_app
-from tests.support import FakeGenerator, FakeReviewer, make_suggest, memory_db
+from tests.support import LADDER, FakeGenerator, FakeReviewer, make_suggest, memory_db
 from tests.test_web import make_config
 
 TEAM = "family.cloudflareaccess.com"
@@ -117,9 +117,9 @@ class AppTestCase(unittest.TestCase):
     def app(self, access=None, **config):
         conn = memory_db()
         self.addCleanup(conn.close)
-        runner = ReviewRunner(conn, FakeReviewer(), "m", 5)
+        runner = ReviewRunner(conn, FakeReviewer(), "m", 5, LADDER)
         return create_app(make_config(**config), conn, runner,
-                          make_suggest(conn, FakeGenerator()), access=access)
+                          make_suggest(conn, FakeGenerator()), LADDER, access=access)
 
     def client(self, app, base_url="http://testserver"):
         client = TestClient(app, base_url=base_url, follow_redirects=False)

@@ -186,5 +186,52 @@ class BackupCliTest(unittest.TestCase):
         self.assertIn("keep", err)
 
 
+class MarkKnownCliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "t.db")
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--db", self.path, *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def marks(self):
+        from coding_teacher import service
+
+        with contextlib.closing(db.connect(self.path)) as conn:
+            return service.skill_marks(conn)[0]
+
+    def test_a_level_and_a_skill(self):
+        self.run_cli("init-db")
+        code, out, _ = self.run_cli("mark-known", "L1", "elif")
+        self.assertEqual(code, 0)
+        self.assertIn("Marked known: print and input, variables,", out)
+        self.assertEqual(self.marks(), {"print_input", "variables", "for_range", "if_else",
+                                        "simple_and", "basic_lists", "elif"})
+
+    def test_undo(self):
+        self.run_cli("init-db")
+        self.run_cli("mark-known", "L1")
+        code, out, _ = self.run_cli("mark-known", "--undo", "variables")
+        self.assertEqual(code, 0)
+        self.assertIn("No longer marked: variables.", out)
+        self.assertNotIn("variables", self.marks())
+
+    def test_an_unknown_id_marks_nothing(self):
+        self.run_cli("init-db")
+        code, _, err = self.run_cli("mark-known", "L1", "nine")
+        self.assertEqual(code, 1)
+        self.assertIn("'nine' is not a level or skill id", err)
+        self.assertEqual(self.marks(), set())
+
+    def test_needs_an_existing_database(self):
+        code, _, err = self.run_cli("mark-known", "L1")
+        self.assertEqual(code, 1)
+        self.assertIn("init-db", err)
+
+
 if __name__ == "__main__":
     unittest.main()

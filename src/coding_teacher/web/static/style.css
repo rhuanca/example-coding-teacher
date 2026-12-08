@@ -69,14 +69,15 @@ caption h2 { display: inline; margin-right: 0.75rem; }
 
 .message .change { border-left: 4px solid var(--accent); padding-left: 1rem; margin: 0 0 1rem; }
 .change-number { font-weight: 600; margin: 0; color: var(--accent); }
+.message .praise { margin: 0 0 1rem; }
 
 label { display: block; margin: 1rem 0 0.35rem; font-weight: 600; }
-input, textarea {
+input, textarea, select {
   width: 100%; font: inherit; padding: 0.6rem;
   border: 1px solid var(--field); border-radius: 0.5rem; background: #fff; color: var(--text);
 }
 input[type="file"] { padding: 0.4rem 0; border: none; }
-textarea#code, pre.code, textarea[name="code"] {
+textarea#code, pre.code, textarea[name="code"], textarea.code {
   font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 1.05rem;
 }
 

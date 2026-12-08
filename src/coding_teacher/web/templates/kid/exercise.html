@@ -8,6 +8,7 @@
 {%- endmacro %}
 
 {% macro changes_list(f) -%}
+  {% if f.praise %}<p class="praise">{{ f.praise }}</p>{% endif %}
   {% for change in f.changes %}
     <div class="change">
       <p class="change-number">Change {{ loop.index }} of {{ f.changes|length }}</p>
@@ -33,6 +34,10 @@
     {%- else %}<div class="gap"></div>{% endif %}
   {%- endfor %}
   </div>
+  {% if exercise.code %}
+  <h3>The program</h3>
+  {{ numbered(exercise.code) }}
+  {% endif %}
 </section>
 
 {% if exercise.status == Status.FEEDBACK_SENT and latest %}

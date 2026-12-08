@@ -1,5 +1,5 @@
 """Command line: `teacher init-db`, `add-user`, `set-password`, `serve`,
-`backup`, `check-curriculum` and `telegram-chat-id`.
+`backup`, `check-curriculum`, `mark-known` and `telegram-chat-id`.
 
 There is no signup page; users exist only if they are added here.
 """
@@ -39,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     backup.add_argument("--dir", required=True, type=Path, help="folder for the copies")
     backup.add_argument("--keep", type=int, default=14, help="copies to keep (default 14)")
     sub.add_parser("check-curriculum", help="check curriculum.toml and show the levels")
+    mark = sub.add_parser("mark-known", help="mark levels or skills he already knows")
+    mark.add_argument("ids", nargs="+", help="level ids (L1) or skill ids (elif)")
+    mark.add_argument("--undo", action="store_true", help="remove the mark instead")
     args = parser.parse_args(argv)
 
     if args.command == "check-curriculum":
@@ -48,7 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "telegram-chat-id":
         return _telegram_chat_id()
 
-    if args.command in ("add-user", "set-password", "backup") and not os.path.exists(args.db):
+    if (args.command in ("add-user", "set-password", "backup", "mark-known")
+            and not os.path.exists(args.db)):
         print(f"No database at {args.db}. Run `teacher init-db` first.", file=sys.stderr)
         return 1
     if args.command in ("add-user", "set-password"):
@@ -73,6 +77,8 @@ def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
     if args.command == "init-db":
         print(f"Database ready: {args.db}")
         return 0
+    if args.command == "mark-known":
+        return _mark_known(conn, args.ids, args.undo)
 
     if args.command == "set-password":
         if db.get_user(conn, args.username) is None:
@@ -107,6 +113,31 @@ def _ask_password() -> str | None:
         print("Passwords do not match.", file=sys.stderr)
         return None
     return password
+
+
+def _mark_known(conn: sqlite3.Connection, ids: list[str], undo: bool) -> int:
+    from coding_teacher import curriculum, service
+
+    try:
+        ladder = service.load_ladder()
+    except curriculum.LadderError as e:
+        print(f"curriculum.toml: {e}", file=sys.stderr)
+        return 1
+    skill_ids = []
+    for given in ids:
+        level = ladder.level(given)
+        if level is not None:
+            skill_ids += [s.id for s in level.skills]
+        elif ladder.skill(given) is not None:
+            skill_ids.append(given)
+        else:
+            print(f"{given!r} is not a level or skill id. See `teacher check-curriculum`.",
+                  file=sys.stderr)
+            return 1
+    service.mark_skills(conn, ladder, skill_ids, None if undo else "known")
+    titles = ", ".join(ladder.skill(i).title for i in skill_ids)
+    print(f"{'No longer marked' if undo else 'Marked known'}: {titles}.")
+    return 0
 
 
 def _check_curriculum() -> int:
@@ -147,7 +178,7 @@ def _serve(args: argparse.Namespace) -> int:
         print(e, file=sys.stderr)
         return 1
     try:
-        service.load_ladder()
+        ladder = service.load_ladder()
     except curriculum.LadderError as e:
         print(f"curriculum.toml: {e} (check with `teacher check-curriculum`)", file=sys.stderr)
         return 1
@@ -157,8 +188,8 @@ def _serve(args: argparse.Namespace) -> int:
     conn = db.connect(config.db_path)
     db.init_db(conn)
     runner = ReviewRunner(conn, make_review_fn(config.review_model), config.review_model,
-                          config.daily_llm_cap)
-    suggest = functools.partial(service.suggest_exercises, conn,
+                          config.daily_llm_cap, ladder)
+    suggest = functools.partial(service.suggest_exercises, conn, ladder,
                                 make_generate_fn(config.generate_model), config.generate_model,
                                 config.daily_llm_cap)
     bot = None

@@ -4,10 +4,20 @@
 {% block heading %}{{ exercise.title }}{% endblock %}
 {% block content %}
 <p class="small">{{ labels[exercise.status] }}{% if exercise.round and exercise.round <= MAX_ROUNDS %} · round {{ exercise.round }} of {{ MAX_ROUNDS }}{% endif %}</p>
+{% if exercise.skill_id %}<p class="small">{{ exercise|step_label }}</p>{% endif %}
 
 <details class="card">
   <summary>Task</summary>
   <div class="task">{{ exercise.body_md }}</div>
+  {% if exercise.code %}
+  <h3>The program that comes with it</h3>
+  <pre class="code">{{ exercise.code }}</pre>
+  {% endif %}
+  {% if exercise.answer %}
+  <h3>{% if exercise.kind == "fix" %}The bug{% else %}What it prints{% endif %} (only you see this)</h3>
+  <pre class="code">{{ exercise.answer }}</pre>
+  {% endif %}
+  {% if exercise.note %}<p class="small">Why (only you see this): {{ exercise.note }}</p>{% endif %}
 </details>
 
 {% for s in submissions|reverse %}
@@ -36,10 +46,19 @@
 <section class="card">
   <h2>AI review</h2>
   <p>{{ review.parent_summary }}</p>
-  <p class="small">The kid sees only the "What the kid reads" boxes, under "Message from {{ parent_name }}",
-     numbered "Change 1 of 2". Everything else here is only for you. Leave a box empty to drop that change.</p>
+  <p class="small">The kid sees only the "What the kid reads" boxes, under "Message from {{ parent_name }}":
+     the first line, then the changes numbered "Change 1 of 2". Everything else here is only for you.
+     Leave a box empty to drop it.</p>
   <form method="post" action="/parent/exercise/{{ exercise.id }}/send">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="suggestion">
+      <h3>First line: what works well</h3>
+      <label for="praise">What the kid reads</label>
+      <textarea id="praise" name="praise" rows="2">{{ review.praise }}</textarea>
+    </div>
+    {% if not review.suggestions %}
+      <p>The AI suggests no change: the code does what the task asks.</p>
+    {% endif %}
     {% for s in review.suggestions %}
       <div class="suggestion">
         <h3>Change {{ loop.index }} · {{ s.category }} · {{ s.line_hint }}</h3>
@@ -52,6 +71,9 @@
       <p class="notice">This is the last message. The kid's next code finishes the exercise. It will not be reviewed.</p>
     {% endif %}
     <button type="submit" class="primary" data-sending="Sending…">Send to the kid (round {{ exercise.round }} of {{ MAX_ROUNDS }})</button>
+    {% if not review.suggestions %}
+      <p class="small">With no change, you can also mark the exercise as done below.</p>
+    {% endif %}
   </form>
 </section>
 {% endif %}
@@ -87,7 +109,8 @@
   <h2>Messages sent</h2>
   {% for f in feedback %}
     <p class="small">Round {{ f.round }} of {{ MAX_ROUNDS }} · {{ f.sent_at|when }} · {% if f.seen %}seen{% else %}not seen yet{% endif %}</p>
-    <ul>{% for c in f.changes %}<li>{{ c }}</li>{% endfor %}</ul>
+    {% if f.praise %}<p>{{ f.praise }}</p>{% endif %}
+    {% if f.changes %}<ul>{% for c in f.changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
   {% endfor %}
 </section>
 {% endif %}

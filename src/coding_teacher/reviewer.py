@@ -5,8 +5,9 @@ also used by generator.py, so the key's destination and the error handling
 live in one place.
 
 The kid's code is never run: facts about it come from `ast` (parsing only).
-The reply is constrained by a JSON schema with exactly two suggestion fields,
-so a review always has exactly two suggestions.
+The reply is constrained by a JSON schema: one praise line, then a list of
+changes. The prompt asks for 0 to 2 changes and the server keeps at most
+MAX_CHANGES, so working code can get no change at all.
 """
 
 import ast
@@ -30,40 +31,50 @@ _SUGGESTION_SCHEMA = {
     "additionalProperties": False,
 }
 
+MAX_CHANGES = 2
+
 REVIEW_SCHEMA = {
     "type": "object",
     "properties": {
         "parent_summary": {"type": "string"},
-        "first": _SUGGESTION_SCHEMA,
-        "second": _SUGGESTION_SCHEMA,
+        "praise": {"type": "string"},
+        "changes": {"type": "array", "items": _SUGGESTION_SCHEMA},
     },
-    "required": ["parent_summary", "first", "second"],
+    "required": ["parent_summary", "praise", "changes"],
     "additionalProperties": False,
 }
 
 SYSTEM_PROMPT = """\
 You review Python code written by a child who is learning to program. The child \
-knows variables, functions, lists, loops and if statements. The child is autistic.
+is autistic. <child_level> says what the child knows and what the exercise \
+practises.
 
 Your reply goes to the parent first. The parent decides what the child will see.
 
-Choose exactly two improvements, the two that will teach the most. Look for, in \
-rough order of importance: code that does not work or does not solve the task, \
-wrong logic, everything in one long block with no functions, repeated code, \
-inefficient ways of doing something simple, unclear variable names, messy \
-formatting. Do not suggest advanced features the child has not learned (classes, \
-decorators, comprehensions, type hints, libraries). If the code is already good, \
-suggest small, kind polish.
+praise: one sentence for the child about one specific thing the code does well, \
+naming the line or the idea ("Line 3 counts the even numbers correctly."). Not \
+general praise such as "good job".
 
-For each improvement write:
+changes: zero, one or two improvements, at most two. Choose the ones that teach \
+the most, in this order: first, code that does not work or does not do the task; \
+then the skill this exercise practises; then style (repeated code, unclear \
+names, messy formatting). If the code works and uses the skill well, give no \
+change, or one small one: do not look for problems that are not there. Never \
+suggest anything listed as not learned yet in <child_level> (for example, do \
+not ask for functions if they are not learned yet), and nothing advanced \
+(classes, decorators, comprehensions, type hints, libraries).
+
+For each change write:
 - category: one of formatting, naming, structure, logic, efficiency.
 - line_hint: where it is, such as "line 4" or "lines 10-15".
 - why_for_parent: one or two plain sentences for the parent.
 - draft_for_kid: the message for the child. Rules for this text:
   - One concrete action. Say exactly what to change and where (name the line).
+  - Short: at most three sentences. Do not write the corrected code for them.
+
+Rules for praise and draft_for_kid:
   - Literal words. No idioms, no jokes, no sarcasm, no metaphors.
   - Calm and positive. Never "wrong", "bad", "just", "simply", "obviously" or "easy".
-  - Short: at most three sentences. Do not write the corrected code for them.
 
 parent_summary: two or three sentences for the parent about what the code does \
 well and what the child should learn next.
@@ -83,8 +94,8 @@ class Suggestion:
 @dataclass(frozen=True)
 class Review:
     parent_summary: str
-    first: Suggestion
-    second: Suggestion
+    praise: str
+    changes: tuple[Suggestion, ...]  # 0 to MAX_CHANGES
     model: str
     input_tokens: int
     output_tokens: int
@@ -113,7 +124,7 @@ def code_facts(code: str) -> str:
 
 
 def build_user_message(
-    exercise: str, code: str, round_: int, earlier_messages: list[str]
+    exercise: str, code: str, round_: int, earlier_messages: list[str], child_level: str
 ) -> str:
     numbered = "\n".join(f"{i:>3} | {line}" for i, line in enumerate(code.splitlines(), 1))
     if earlier_messages:
@@ -121,12 +132,12 @@ def build_user_message(
         history = (
             f"This is review round {round_}. Earlier, the parent asked the child to "
             f"make these changes:\n<earlier_feedback>\n{earlier}\n</earlier_feedback>\n"
-            "Check whether they were made. Do not ask for the same change again; "
-            "choose new improvements.\n\n"
+            "Check whether they were made. Do not ask for the same change again.\n\n"
         )
     else:
         history = f"This is review round {round_}.\n\n"
     return (
+        f"<child_level>\n{child_level}\n</child_level>\n\n"
         f"<exercise>\n{exercise}\n</exercise>\n\n"
         f"{history}"
         f"Facts from parsing the code: {code_facts(code)}\n\n"
@@ -187,9 +198,11 @@ async def review_code(
     code: str,
     round_: int,
     earlier_messages: list[str],
+    child_level: str,
 ) -> Review:
     response = await ask_json(client, model, SYSTEM_PROMPT,
-                              build_user_message(exercise, code, round_, earlier_messages),
+                              build_user_message(exercise, code, round_, earlier_messages,
+                                                 child_level),
                               REVIEW_SCHEMA)
     return parse_response(response)
 
@@ -197,15 +210,16 @@ async def review_code(
 def parse_response(response) -> Review:
     data = json_from(response)
     try:
+        changes = tuple(Suggestion(**c) for c in data["changes"][:MAX_CHANGES])
         return Review(
             parent_summary=data["parent_summary"],
-            first=Suggestion(**data["first"]),
-            second=Suggestion(**data["second"]),
+            praise=data["praise"].strip(),
+            changes=changes,
             model=response.model,
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,
         )
-    except (KeyError, TypeError) as e:
+    except (KeyError, TypeError, AttributeError) as e:
         raise ReviewFailed("The AI reply was not in the expected format.") from e
 
 

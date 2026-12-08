@@ -9,7 +9,14 @@ from coding_teacher.config import Config
 from coding_teacher.passwords import hash_password
 from coding_teacher.runner import ReviewRunner
 from coding_teacher.web.app import create_app
-from tests.support import AIFailed, FakeGenerator, FakeReviewer, make_suggest, memory_db
+from tests.support import (
+    LADDER,
+    AIFailed,
+    FakeGenerator,
+    FakeReviewer,
+    make_suggest,
+    memory_db,
+)
 
 PASSWORD = "dummy-pass"
 PASSWORD_HASH = hash_password(PASSWORD)  # scrypt is slow; hash once for all tests
@@ -30,10 +37,10 @@ class WebTestCase(unittest.TestCase):
         db.add_user(self.conn, "kid", "kid", PASSWORD_HASH)
         self.reviewer = FakeReviewer()
         config = make_config(**self.config_overrides)
-        self.runner = ReviewRunner(self.conn, self.reviewer, "m", config.daily_llm_cap)
+        self.runner = ReviewRunner(self.conn, self.reviewer, "m", config.daily_llm_cap, LADDER)
         self.generator = FakeGenerator()
         self.app = create_app(config, self.conn, self.runner,
-                              make_suggest(self.conn, self.generator, config.daily_llm_cap))
+                              make_suggest(self.conn, self.generator, config.daily_llm_cap), LADDER)
 
     def tearDown(self):
         self.conn.close()
@@ -361,6 +368,106 @@ class SuggestionCapTest(WebTestCase):
         page = self.login("dad").get("/parent").text
         self.assertNotIn("Suggest 2 exercises", page)
         self.assertIn("No AI calls left today.", page)
+
+
+class LadderWebTest(WebTestCase):
+    """Phase B on the pages: the step on the path, the program, praise, 0 changes."""
+
+    def setUp(self):
+        super().setUp()
+        self.dad = self.login("dad")
+
+    def test_home_says_the_next_step(self):
+        self.assertIn("Next step: L1 Basics · print and input · Predict",
+                      self.dad.get("/parent").text)
+
+    def test_suggest_for_a_chosen_skill_and_kind(self):
+        self.post(self.dad, "/parent/drafts", "/parent", topic="trains", skill_id="elif",
+                  kind="fix")
+        target = self.generator.targets[0]
+        self.assertEqual((target.skill_title, target.kind), ("elif", "fix"))
+        page = self.dad.get("/parent").text
+        self.assertIn("L2 Decisions · elif · Fix the bug", page)
+        self.assertIn("The program that comes with it", page)
+        self.assertIn("The bug (only you see this)", page)
+        self.assertIn("Add all 2 as they are", page)
+
+    def test_a_bad_skill_is_explained(self):
+        self.post(self.dad, "/parent/drafts", "/parent", skill_id="nine")
+        self.assertIn("That skill is not on the ladder.", self.dad.get("/parent").text)
+        self.assertEqual(self.generator.calls, [])
+
+    def test_add_all(self):
+        self.post(self.dad, "/parent/drafts", "/parent")
+        self.post(self.dad, "/parent/drafts/add-all", "/parent")
+        self.assertEqual(service.open_drafts(self.conn), [])
+        self.assertEqual(len(service.list_exercises(self.conn)), 2)
+        self.assertIn("Added 2 exercises", self.dad.get("/parent").text)
+
+    def test_adding_a_draft_keeps_the_parents_program(self):
+        self.post(self.dad, "/parent/drafts", "/parent")
+        draft = service.open_drafts(self.conn)[0]
+        self.post(self.dad, f"/parent/drafts/{draft.id}/add", "/parent", title="t", body="b",
+                  code="print(2)", answer="2")
+        exercise = service.list_exercises(self.conn)[0]
+        self.assertEqual((exercise.skill_id, exercise.kind, exercise.code, exercise.answer),
+                         ("print_input", "predict", "print(2)", "2"))
+
+    def test_manual_add_on_the_path(self):
+        self.post(self.dad, "/parent/exercises", "/parent", title="Grades", body="Change it.",
+                  skill_id="elif", kind="modify", code="x = 1\nprint(x)", answer="")
+        exercise = service.list_exercises(self.conn)[0]
+        self.assertEqual((exercise.skill_id, exercise.kind, exercise.code),
+                         ("elif", "modify", "x = 1\nprint(x)"))
+        self.assertIn("L2 Decisions · elif · Change it", self.dad.get("/parent").text)
+
+    def test_manual_add_refuses_a_missing_program_or_bad_choice(self):
+        self.post(self.dad, "/parent/exercises", "/parent", title="t", body="b", kind="fix")
+        self.assertIn("A Fix the bug exercise needs its program.", self.dad.get("/parent").text)
+        self.post(self.dad, "/parent/exercises", "/parent", title="t", body="b", skill_id="nine")
+        self.assertIn("Choose a skill and a kind from the lists.", self.dad.get("/parent").text)
+        self.assertEqual(service.list_exercises(self.conn), [])
+
+    def test_kid_sees_the_program_but_never_the_answer(self):
+        ex = service.create_exercise(self.conn, "Grades", "Fix it.", skill_id="elif", kind="fix",
+                                     code="if x == 1:\n    print('one')",
+                                     answer="ANSWER-FOR-DAD", note="NOTE-FOR-DAD")
+        kid_page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn("The program", kid_page)
+        self.assertIn("print(&#39;one&#39;)", kid_page)
+        self.assertNotIn("ANSWER-FOR-DAD", kid_page)
+        self.assertNotIn("NOTE-FOR-DAD", kid_page)
+        parent_page = self.dad.get(f"/parent/exercise/{ex}").text
+        self.assertIn("ANSWER-FOR-DAD", parent_page)
+        self.assertIn("NOTE-FOR-DAD", parent_page)
+
+    def test_praise_and_no_change(self):
+        self.runner._review_fn = FakeReviewer(changes=0)
+        ex = service.create_exercise(self.conn, "Sum", "Add.")
+        kid = self.login("kid")
+        page = f"/kid/exercise/{ex}"
+        self.post(kid, f"{page}/submit", page, code="print(3)")
+        self.wait_for_review(ex)
+        parent_page = self.dad.get(f"/parent/exercise/{ex}").text
+        self.assertIn("The AI suggests no change", parent_page)
+        self.assertIn("Line 3 adds the numbers correctly (1).", parent_page)
+        self.post(self.dad, f"/parent/exercise/{ex}/send", f"/parent/exercise/{ex}",
+                  praise="Line 1 prints the total.")
+        kid_page = kid.get(page).text
+        self.assertIn('<p class="praise">Line 1 prints the total.</p>', kid_page)
+        self.assertNotIn("Change 1", kid_page)
+
+    def test_praise_comes_before_the_changes(self):
+        ex = service.create_exercise(self.conn, "Sum", "Add.")
+        kid = self.login("kid")
+        page = f"/kid/exercise/{ex}"
+        self.post(kid, f"{page}/submit", page, code="print(3)")
+        self.wait_for_review(ex)
+        self.post(self.dad, f"/parent/exercise/{ex}/send", f"/parent/exercise/{ex}",
+                  praise="Good line 1.", change=["Rename x.", ""])
+        kid_page = kid.get(page).text
+        self.assertLess(kid_page.index("Good line 1."), kid_page.index("Change 1 of 1"))
+        self.assertIn("Good line 1.", self.dad.get(f"/parent/exercise/{ex}").text)
 
 
 if __name__ == "__main__":

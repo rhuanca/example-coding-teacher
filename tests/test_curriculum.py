@@ -294,5 +294,64 @@ class LevelTextTest(unittest.TestCase):
         self.assertIn("Knows: nothing yet.", c.level_text(ladder, c.skill_states(ladder, [], set())))
 
 
+class StepForTest(unittest.TestCase):
+    """The step when the parent picks a skill."""
+
+    def setUp(self):
+        self.ladder = c.parse_ladder(SMALL)
+
+    def states(self, done=(), known=()):
+        return c.skill_states(self.ladder, list(done), set(known))
+
+    def test_first_missing_step(self):
+        done = [c.Done("two", "predict", day(0))]
+        self.assertEqual(c.step_for(self.ladder, self.states(done), "two"), c.Step("two", "parsons"))
+
+    def test_more_makes_once_every_step_is_done(self):
+        done = [c.Done("one", "predict", day(0)), c.Done("one", "make", day(1), False)]
+        self.assertEqual(c.step_for(self.ladder, self.states(done), "one"), c.Step("one", "make"))
+
+    def test_a_skill_he_can_do_gets_a_review(self):
+        step = c.step_for(self.ladder, self.states(known={"one"}), "one")
+        self.assertEqual(step, c.Step("one", "predict", review=True))
+
+    def test_unknown_skill(self):
+        with self.assertRaises(KeyError):
+            c.step_for(self.ladder, self.states(), "nine")
+
+
+class FunctionsAllowedTest(unittest.TestCase):
+    def setUp(self):
+        self.ladder = c.parse_ladder(broken(SMALL, 'keywords = []', 'keywords = ["def"]'))
+
+    def test_not_before_the_functions_skill(self):
+        states = c.skill_states(self.ladder, [], set())
+        self.assertFalse(c.functions_allowed(self.ladder, states, "two"))
+
+    def test_the_functions_skill_itself(self):
+        states = c.skill_states(self.ladder, [], set())
+        self.assertTrue(c.functions_allowed(self.ladder, states, "three"))
+
+    def test_after_he_starts_functions(self):
+        states = c.skill_states(self.ladder, [c.Done("three", "make", day(0))], set())
+        self.assertTrue(c.functions_allowed(self.ladder, states, "two"))
+
+    def test_shipped_ladder_has_functions_at_l4(self):
+        ladder = service.load_ladder()
+        states = c.skill_states(ladder, [], {s.id for s in ladder.levels[0].skills})
+        self.assertFalse(c.functions_allowed(ladder, states, "elif"))
+        self.assertTrue(c.functions_allowed(ladder, states, "def_basic"))
+
+
+class StepLabelTest(unittest.TestCase):
+    def test_labels(self):
+        ladder = c.parse_ladder(SMALL)
+        self.assertEqual(c.step_label(ladder, "two", "fix"), "A First · skill two · Fix the bug")
+        self.assertEqual(c.step_label(ladder, "one", "predict", review=True),
+                         "A First · skill one · Predict (review)")
+        self.assertEqual(c.step_label(ladder, None, "make"), "")
+        self.assertEqual(c.step_label(ladder, "gone", "make"), "(removed skill) · Make it")
+
+
 if __name__ == "__main__":
     unittest.main()

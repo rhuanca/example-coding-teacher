@@ -4,7 +4,7 @@ import unittest
 from coding_teacher import service
 from coding_teacher.core import Status
 from coding_teacher.runner import ReviewRunner
-from tests.support import FakeReviewer, ReviewFailed, memory_db
+from tests.support import LADDER, FakeReviewer, ReviewFailed, memory_db
 
 
 class RunnerTest(unittest.IsolatedAsyncioTestCase):
@@ -15,7 +15,7 @@ class RunnerTest(unittest.IsolatedAsyncioTestCase):
         self.notified: list[int] = []
 
     def runner(self, reviewer=None) -> ReviewRunner:
-        runner = ReviewRunner(self.conn, reviewer or FakeReviewer(), "m", daily_cap=5)
+        runner = ReviewRunner(self.conn, reviewer or FakeReviewer(), "m", daily_cap=5, ladder=LADDER)
 
         async def on_change(exercise_id):
             self.notified.append(exercise_id)
@@ -87,7 +87,7 @@ class RunnerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.notified, [self.ex])
 
     async def test_no_channel_is_fine(self):
-        runner = ReviewRunner(self.conn, FakeReviewer(), "m", daily_cap=5)
+        runner = ReviewRunner(self.conn, FakeReviewer(), "m", daily_cap=5, ladder=LADDER)
         runner.changed(self.ex)
         await self.drain(runner)
 

@@ -17,7 +17,7 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from coding_teacher import db, service
+from coding_teacher import curriculum, db, service
 from coding_teacher.config import Config
 from coding_teacher.core import (
     MAX_ROUNDS,
@@ -74,6 +74,7 @@ def create_app(
     conn: sqlite3.Connection,
     runner: ReviewRunner,
     suggest: service.Suggest,
+    ladder: curriculum.Ladder,
     bot: AbstractAsyncContextManager | None = None,
     access: AccessVerifier | None = None,
 ) -> FastAPI:
@@ -88,7 +89,10 @@ def create_app(
         raise ValueError("an Access verifier needs the Access settings")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(labels=service.PARENT_LABELS, Status=Status, MAX_ROUNDS=MAX_ROUNDS,
-                                 parent_name=config.parent_name)
+                                 parent_name=config.parent_name, ladder=ladder,
+                                 kind_labels=curriculum.KIND_LABELS)
+    templates.env.filters["step_label"] = lambda item: curriculum.step_label(
+        ladder, item.skill_id, item.kind, item.is_review)
     templates.env.filters["when"] = when
     throttle = LoginThrottle()
 
@@ -254,12 +258,23 @@ def create_app(
             calls_today=service.llm_calls_today(conn),
             cap=config.daily_llm_cap,
             drafts=service.open_drafts(conn),
+            next_step=next_step_text(),
         )
+
+    def next_step_text() -> str:
+        """What "Suggest" would practise, for the parent to see before asking."""
+        try:
+            step, _ = service.plan_target(conn, ladder)
+        except ValueError as e:
+            return str(e)
+        return curriculum.step_label(ladder, step.skill_id, step.kind, step.review)
 
     @app.post("/parent/drafts", dependencies=[parent_only])
     async def parent_suggest(request: Request, form: FormData = form_dep):
         try:
-            drafts = await suggest(str(form.get("topic", "")).strip())
+            drafts = await suggest(str(form.get("topic", "")).strip(),
+                                   skill_id=str(form.get("skill_id", "")) or None,
+                                   kind=str(form.get("kind", "")) or None)
         except AIFailed as e:
             return redirect("/parent#notice", request, str(e), "problem")
         return redirect("/parent#notice", request,
@@ -272,12 +287,22 @@ def create_app(
         if not title or not body:
             return redirect("/parent#notice", request,
                             "Write a title and the task text.", "problem")
+        code = form.get("code")
+        answer = form.get("answer")
         try:
-            service.add_draft(conn, draft_id, title, body)
+            service.add_draft(conn, draft_id, title, body,
+                              None if code is None else str(code),
+                              None if answer is None else str(answer))
         except service.NotFound:
             return redirect("/parent#notice", request, "That suggestion was already added or discarded.",
                             "problem")
         return redirect("/parent#notice", request, f'Added "{title}". The kid can see it now.')
+
+    @app.post("/parent/drafts/add-all", dependencies=parent_post)
+    async def parent_add_all_drafts(request: Request):
+        added = service.add_all_drafts(conn)
+        return redirect("/parent#notice", request,
+                        f"Added {len(added)} exercises. The kid can see them now.")
 
     @app.post("/parent/drafts/{draft_id}/discard", dependencies=parent_post)
     async def parent_discard_draft(request: Request, draft_id: int):
@@ -292,9 +317,21 @@ def create_app(
     async def parent_add_exercise(request: Request, form: FormData = form_dep):
         title = str(form.get("title", "")).strip()
         body = str(form.get("body", "")).strip()
+        skill_id = str(form.get("skill_id", "")) or None
+        kind = str(form.get("kind", "")) or "make"
+        code = str(form.get("code", ""))
+        answer = str(form.get("answer", ""))
         if not title or not body:
             return redirect("/parent", request, "Write a title and the task text.", "problem")
-        service.create_exercise(conn, title, body)
+        if (skill_id and ladder.skill(skill_id) is None) or kind not in curriculum.KINDS:
+            return redirect("/parent", request, "Choose a skill and a kind from the lists.",
+                            "problem")
+        if kind != "make" and not code.strip():
+            return redirect("/parent", request,
+                            f"A {curriculum.KIND_LABELS[kind]} exercise needs its program.",
+                            "problem")
+        service.create_exercise(conn, title, body, skill_id=skill_id, kind=kind, code=code,
+                                answer=answer)
         return redirect("/parent", request, f'Added "{title}". The kid can see it now.')
 
     @app.get("/parent/exercise/{exercise_id}")
@@ -317,7 +354,7 @@ def create_app(
         exercise_or_404(exercise_id)
         changes = [str(c) for c in form.getlist("change")]
         try:
-            service.send_feedback(conn, exercise_id, changes)
+            service.send_feedback(conn, exercise_id, changes, str(form.get("praise", "")))
         except ValueError as e:
             return redirect(here, request, str(e), "problem")
         except InvalidTransition:

@@ -8,20 +8,22 @@ import json
 import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
+from datetime import date, datetime
 from importlib.resources import files
 
 from coding_teacher import core, curriculum
 from coding_teacher.core import Event, Status
-from coding_teacher.generator import Generated
+from coding_teacher.generator import Generated, Target
 from coding_teacher.reviewer import AIFailed, Review, ReviewFailed
 
-# (exercise text, code, round, earlier messages to the kid) -> Review
-ReviewFn = Callable[[str, str, int, list[str]], Awaitable[Review]]
-# (past exercise titles, recent messages to the kid, topic) -> Generated
-GenerateFn = Callable[[list[str], list[str], str], Awaitable[Generated]]
+# (exercise text, code, round, earlier messages to the kid, child level) -> Review
+ReviewFn = Callable[[str, str, int, list[str], str], Awaitable[Review]]
+# (target, past exercise titles, recent messages to the kid, topic) -> Generated
+GenerateFn = Callable[[Target, list[str], list[str], str], Awaitable[Generated]]
 
-# suggest_exercises with everything but the topic filled in (web and bot share it)
-Suggest = Callable[[str], Awaitable[list["Draft"]]]
+# suggest_exercises with the connection, ladder, AI and cap filled in (web and
+# bot share it): suggest(topic, skill_id=None, kind=None) -> drafts
+Suggest = Callable[..., Awaitable[list["Draft"]]]
 
 MAX_TOPIC = 300
 BUSY_MESSAGE = "The AI is already writing suggestions. Wait a moment, then reload."
@@ -56,6 +58,12 @@ class Exercise:
     status: Status
     round: int
     assigned_on: str
+    skill_id: str | None = None  # None: not on the ladder (older exercises)
+    kind: str = "make"
+    is_review: bool = False
+    note: str = ""  # for the parent
+    code: str = ""  # the program that comes with it (predict, parsons, fix, modify)
+    answer: str = ""  # what it prints (predict), or the bug (fix): never shown to the kid
 
 
 @dataclass(frozen=True)
@@ -64,6 +72,7 @@ class Feedback:
     changes: list[str]  # one text per requested change, as the parent approved it
     sent_at: str
     seen: bool
+    praise: str = ""  # the opening line, as the parent approved it ("" for none)
 
 
 @dataclass(frozen=True)
@@ -71,8 +80,9 @@ class StoredReview:
     id: int
     status: str  # pending | ready | failed
     parent_summary: str | None
-    suggestions: list[dict]
+    suggestions: list[dict]  # 0 to 2 changes
     error: str | None
+    praise: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,6 +93,11 @@ class Draft:
     title: str
     body_md: str
     note: str
+    skill_id: str | None = None
+    kind: str = "make"
+    is_review: bool = False
+    code: str = ""
+    answer: str = ""
 
 
 @dataclass(frozen=True)
@@ -101,9 +116,13 @@ def load_ladder() -> curriculum.Ladder:
     return curriculum.parse_ladder(files("coding_teacher").joinpath("curriculum.toml").read_text())
 
 
+_EXERCISE_COLUMNS = ("id, title, body_md, status, round, assigned_on, skill_id, kind, "
+                     "is_review, note, task_json")
+
+
 def get_exercise(conn: sqlite3.Connection, exercise_id: int) -> Exercise:
     row = conn.execute(
-        "SELECT id, title, body_md, status, round, assigned_on FROM exercises WHERE id = ?",
+        f"SELECT {_EXERCISE_COLUMNS} FROM exercises WHERE id = ?",  # noqa: S608 (fixed text)
         (exercise_id,),
     ).fetchone()
     if row is None:
@@ -114,7 +133,7 @@ def get_exercise(conn: sqlite3.Connection, exercise_id: int) -> Exercise:
 def list_exercises(conn: sqlite3.Connection) -> list[Exercise]:
     """Every exercise, newest first (parent view)."""
     rows = conn.execute(
-        "SELECT id, title, body_md, status, round, assigned_on FROM exercises ORDER BY id DESC"
+        f"SELECT {_EXERCISE_COLUMNS} FROM exercises ORDER BY id DESC"  # noqa: S608 (fixed text)
     ).fetchall()
     return [_exercise(r) for r in rows]
 
@@ -122,7 +141,7 @@ def list_exercises(conn: sqlite3.Connection) -> list[Exercise]:
 def kid_today(conn: sqlite3.Connection) -> list[Exercise]:
     """Unfinished exercises, plus those finished today, oldest first."""
     rows = conn.execute(
-        "SELECT id, title, body_md, status, round, assigned_on FROM exercises "
+        f"SELECT {_EXERCISE_COLUMNS} FROM exercises "  # noqa: S608 (fixed text)
         "WHERE assigned_on <= date('now', 'localtime') AND (status != 'done' "
         "OR date(done_at, 'localtime') = date('now', 'localtime')) ORDER BY id"
     ).fetchall()
@@ -131,12 +150,13 @@ def kid_today(conn: sqlite3.Connection) -> list[Exercise]:
 
 def feedback_for(conn: sqlite3.Connection, exercise_id: int) -> list[Feedback]:
     rows = conn.execute(
-        "SELECT round, message_to_kid, sent_at, seen_by_kid_at FROM feedback "
+        "SELECT round, message_to_kid, sent_at, seen_by_kid_at, praise FROM feedback "
         "WHERE exercise_id = ? ORDER BY id",
         (exercise_id,),
     ).fetchall()
     return [
-        Feedback(r["round"], json.loads(r["message_to_kid"]), r["sent_at"], r[3] is not None)
+        Feedback(r["round"], json.loads(r["message_to_kid"]), r["sent_at"], r[3] is not None,
+                 r["praise"])
         for r in rows
     ]
 
@@ -152,7 +172,7 @@ def submissions_for(conn: sqlite3.Connection, exercise_id: int) -> list[Submissi
 
 def latest_review(conn: sqlite3.Connection, exercise_id: int) -> StoredReview | None:
     row = conn.execute(
-        "SELECT r.id, r.status, r.parent_summary, r.s1_json, r.s2_json, r.error "
+        "SELECT r.id, r.status, r.parent_summary, r.s1_json, r.s2_json, r.error, r.praise "
         "FROM reviews r JOIN submissions s ON s.id = r.submission_id "
         "WHERE s.exercise_id = ? ORDER BY r.id DESC LIMIT 1",
         (exercise_id,),
@@ -160,7 +180,8 @@ def latest_review(conn: sqlite3.Connection, exercise_id: int) -> StoredReview | 
     if row is None:
         return None
     suggestions = [json.loads(s) for s in (row["s1_json"], row["s2_json"]) if s]
-    return StoredReview(row["id"], row["status"], row["parent_summary"], suggestions, row["error"])
+    return StoredReview(row["id"], row["status"], row["parent_summary"], suggestions, row["error"],
+                        row["praise"] or "")
 
 
 def unseen_feedback_count(conn: sqlite3.Connection) -> int:
@@ -173,40 +194,157 @@ def llm_calls_today(conn: sqlite3.Connection) -> int:
     ).fetchone()[0]
 
 
+def local_today() -> date:
+    """The family's date (the server's local time zone), as SQL's date('now', 'localtime')."""
+    return datetime.now().astimezone().date()
+
+
+def skill_marks(conn: sqlite3.Connection) -> tuple[set[str], set[str]]:
+    """(skills marked known, skills marked skip-to-Make)."""
+    marks = {"known": set(), "skip_to_make": set()}
+    for skill_id, mark in conn.execute("SELECT skill_id, mark FROM skill_marks"):
+        marks[mark].add(skill_id)
+    return marks["known"], marks["skip_to_make"]
+
+
+def done_records(conn: sqlite3.Connection) -> list[curriculum.Done]:
+    """Finished exercises on the ladder, for curriculum.skill_states."""
+    rows = conn.execute(
+        "SELECT skill_id, kind, date(done_at, 'localtime') AS day, on_own FROM exercises "
+        "WHERE status = 'done' AND skill_id IS NOT NULL AND done_at IS NOT NULL"
+    ).fetchall()
+    return [curriculum.Done(r["skill_id"], r["kind"], date.fromisoformat(r["day"]),
+                            None if r["on_own"] is None else bool(r["on_own"])) for r in rows]
+
+
+def skill_states(conn: sqlite3.Connection,
+                 ladder: curriculum.Ladder) -> dict[str, curriculum.SkillState]:
+    known, skip = skill_marks(conn)
+    return curriculum.skill_states(ladder, done_records(conn), known, skip)
+
+
+def mark_skills(conn: sqlite3.Connection, ladder: curriculum.Ladder, skill_ids: list[str],
+                mark: str | None) -> None:
+    """Mark skills known or skip-to-Make; None removes the mark. Unknown ids raise KeyError."""
+    for skill_id in skill_ids:
+        if ladder.skill(skill_id) is None:
+            raise KeyError(skill_id)
+    with conn:
+        for skill_id in skill_ids:
+            if mark is None:
+                conn.execute("DELETE FROM skill_marks WHERE skill_id = ?", (skill_id,))
+            else:
+                conn.execute(
+                    "INSERT INTO skill_marks (skill_id, mark) VALUES (?, ?) ON CONFLICT (skill_id) "
+                    "DO UPDATE SET mark = excluded.mark, marked_at = datetime('now')",
+                    (skill_id, mark),
+                )
+
+
+def review_given_today(conn: sqlite3.Connection) -> bool:
+    """A spaced review was added today, or is waiting as a suggestion (one a day)."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM exercises WHERE is_review = 1 "
+        "AND assigned_on = date('now', 'localtime')) OR EXISTS (SELECT 1 FROM exercise_drafts "
+        "WHERE is_review = 1 AND status = 'open')"
+    ).fetchone()[0] == 1
+
+
+def child_level(conn: sqlite3.Connection, ladder: curriculum.Ladder,
+                exercise: "Exercise | None" = None) -> str:
+    """What the kid knows, for the AI; with the exercise's skill and kind if it has one."""
+    text = curriculum.level_text(ladder, skill_states(conn, ladder))
+    skill = ladder.skill(exercise.skill_id) if exercise and exercise.skill_id else None
+    if skill is not None:
+        text += (f"\nThis exercise practises: {skill.title} ({skill.can_do}) "
+                 f"Kind: {curriculum.KIND_LABELS[exercise.kind]}.")
+    return text
+
+
+def plan_target(conn: sqlite3.Connection, ladder: curriculum.Ladder, skill_id: str | None = None,
+                kind: str | None = None) -> tuple[curriculum.Step, Target]:
+    """What the next suggestions practise: the next step on the ladder, or the skill
+    (and kind) the parent picked. Raises ValueError with a message for the parent."""
+    states = skill_states(conn, ladder)
+    if skill_id:
+        if ladder.skill(skill_id) is None:
+            raise ValueError("That skill is not on the ladder.")
+        step = curriculum.step_for(ladder, states, skill_id)
+    else:
+        step = curriculum.next_step(ladder, states, local_today(),
+                                    allow_review=not review_given_today(conn))
+        if step is None:
+            raise ValueError("Every skill on the ladder is done. Pick a skill to practise.")
+    if kind:
+        if kind not in curriculum.KINDS:
+            raise ValueError("That kind of exercise does not exist.")
+        step = curriculum.Step(step.skill_id, kind, step.review)
+    skill = ladder.skill(step.skill_id)
+    level = ladder.level(skill.level_id)
+    target = Target(
+        level_title=f"{level.id} {level.title}", skill_title=skill.title, can_do=skill.can_do,
+        keywords=skill.keywords, kind=step.kind, review=step.review,
+        level_text=curriculum.level_text(ladder, states), theme=ladder.theme,
+        max_lines=level.max_lines,
+        functions=curriculum.functions_allowed(ladder, states, skill.id),
+    )
+    return step, target
+
+
 # ---------- parent actions ----------
 
 
-def create_exercise(conn: sqlite3.Connection, title: str, body: str, source: str = "pasted") -> int:
+def create_exercise(conn: sqlite3.Connection, title: str, body: str, source: str = "pasted", *,
+                    skill_id: str | None = None, kind: str = "make", is_review: bool = False,
+                    note: str = "", code: str = "", answer: str = "") -> int:
     with conn:
-        cur = conn.execute(
-            # The local date: kid_today compares with the family's day, not UTC's.
-            "INSERT INTO exercises (title, body_md, source, assigned_on) "
-            "VALUES (?, ?, ?, date('now', 'localtime'))",
-            (title.strip(), body.strip(), source),
-        )
-    return cur.lastrowid
+        return _insert_exercise(conn, title, body, source, skill_id, kind, is_review, note,
+                                code, answer)
 
 
-def send_feedback(conn: sqlite3.Connection, exercise_id: int, changes: list[str]) -> None:
-    """Send the parent's message to the kid. Empty changes are dropped."""
+def _insert_exercise(conn: sqlite3.Connection, title: str, body: str, source: str,
+                     skill_id: str | None, kind: str, is_review: bool, note: str, code: str,
+                     answer: str) -> int:
+    """Call inside a transaction."""
+    return conn.execute(
+        # The local date: kid_today compares with the family's day, not UTC's.
+        "INSERT INTO exercises (title, body_md, source, assigned_on, skill_id, kind, is_review, "
+        "note, task_json) VALUES (?, ?, ?, date('now', 'localtime'), ?, ?, ?, ?, ?)",
+        (title.strip(), body.strip(), source, skill_id or None, kind, int(is_review),
+         note.strip(), _task_json(code, answer)),
+    ).lastrowid
+
+
+def _task_json(code: str, answer: str) -> str | None:
+    code, answer = code.rstrip(), answer.strip()
+    return json.dumps({"code": code, "answer": answer}) if code or answer else None
+
+
+def send_feedback(conn: sqlite3.Connection, exercise_id: int, changes: list[str],
+                  praise: str = "") -> None:
+    """Send the parent's message to the kid: the praise line, then the changes.
+    Empty changes are dropped; a message may be only praise."""
     changes = [c.strip() for c in changes if c.strip()]
-    if not changes:
-        raise ValueError("Write at least one change for the kid.")
+    praise = praise.strip()
+    if not changes and not praise:
+        raise ValueError("Write the first line or at least one change for the kid.")
     exercise = get_exercise(conn, exercise_id)
     review = latest_review(conn, exercise_id)
     drafts = [s["draft_for_kid"].strip() for s in review.suggestions] if review else []
-    if changes == drafts:
+    ai_praise = review.praise.strip() if review else ""
+    if changes == drafts and praise == ai_praise:
         action = "approved"
-    elif any(c in drafts for c in changes):
+    elif any(c in drafts for c in changes) or (praise and praise == ai_praise):
         action = "edited"
     else:
         action = "own_text"
     with conn:
         _move(conn, exercise, Event.PARENT_SEND_FEEDBACK)
         conn.execute(
-            "INSERT INTO feedback (exercise_id, review_id, round, message_to_kid, parent_action) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (exercise_id, review.id if review else None, exercise.round, json.dumps(changes), action),
+            "INSERT INTO feedback (exercise_id, review_id, round, message_to_kid, parent_action, "
+            "praise) VALUES (?, ?, ?, ?, ?, ?)",
+            (exercise_id, review.id if review else None, exercise.round, json.dumps(changes), action,
+             praise),
         )
 
 
@@ -255,7 +393,8 @@ def mark_feedback_seen(conn: sqlite3.Connection, exercise_id: int) -> None:
 
 
 async def run_review(
-    conn: sqlite3.Connection, review_fn: ReviewFn, exercise_id: int, model: str, daily_cap: int
+    conn: sqlite3.Connection, review_fn: ReviewFn, exercise_id: int, model: str, daily_cap: int,
+    ladder: curriculum.Ladder,
 ) -> None:
     """Review the latest submission of an exercise that is in `reviewing`.
 
@@ -287,10 +426,14 @@ async def run_review(
 
     earlier = [
         "\n".join(f"Change {i} of {len(f.changes)}: {c}" for i, c in enumerate(f.changes, 1))
-        for f in feedback_for(conn, exercise_id)
+        for f in feedback_for(conn, exercise_id) if f.changes
     ]
+    task = exercise.body_md
+    if exercise.code:
+        task += f"\n\nThe program that came with the exercise:\n{exercise.code}"
     try:
-        review = await review_fn(exercise.body_md, submission["code"], exercise.round, earlier)
+        review = await review_fn(task, submission["code"], exercise.round, earlier,
+                                 child_level(conn, ladder, exercise))
     except ReviewFailed as e:
         _fail(conn, exercise_id, review_id, str(e))
         return
@@ -305,13 +448,14 @@ async def run_review(
             (review.model, review.input_tokens, review.output_tokens, call_id),
         )
         conn.execute(
-            "UPDATE reviews SET status = 'ready', model = ?, parent_summary = ?, "
+            "UPDATE reviews SET status = 'ready', model = ?, parent_summary = ?, praise = ?, "
             "s1_json = ?, s2_json = ? WHERE id = ?",
             (
                 review.model,
                 review.parent_summary,
-                json.dumps(asdict(review.first)),
-                json.dumps(asdict(review.second)),
+                review.praise,
+                *(json.dumps(asdict(c)) if c else None
+                  for c in (*review.changes, None, None)[:2]),
                 review_id,
             ),
         )
@@ -321,21 +465,26 @@ async def run_review(
 # ---------- AI suggestions for new exercises ----------
 
 
+_DRAFT_COLUMNS = "id, title, body_md, note, skill_id, kind, is_review, task_json"
+
+
 def open_drafts(conn: sqlite3.Connection) -> list[Draft]:
     rows = conn.execute(
-        "SELECT id, title, body_md, note FROM exercise_drafts WHERE status = 'open' ORDER BY id"
+        f"SELECT {_DRAFT_COLUMNS} FROM exercise_drafts "  # noqa: S608 (fixed text)
+        "WHERE status = 'open' ORDER BY id"
     ).fetchall()
-    return [Draft(**r) for r in rows]
+    return [_draft(r) for r in rows]
 
 
 def get_open_draft(conn: sqlite3.Connection, draft_id: int) -> Draft:
     row = conn.execute(
-        "SELECT id, title, body_md, note FROM exercise_drafts WHERE id = ? AND status = 'open'",
+        f"SELECT {_DRAFT_COLUMNS} FROM exercise_drafts "  # noqa: S608 (fixed text)
+        "WHERE id = ? AND status = 'open'",
         (draft_id,),
     ).fetchone()
     if row is None:
         raise NotFound(draft_id)
-    return Draft(**row)
+    return _draft(row)
 
 
 def suggestion_inputs(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
@@ -349,15 +498,21 @@ def suggestion_inputs(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
     return titles, messages[:RECENT_MESSAGES]
 
 
-async def suggest_exercises(conn: sqlite3.Connection, generate_fn: GenerateFn, model: str,
-                            daily_cap: int, topic: str = "") -> list[Draft]:
-    """Ask the AI for two exercises and keep them as open drafts. Raises AIFailed."""
+async def suggest_exercises(conn: sqlite3.Connection, ladder: curriculum.Ladder,
+                            generate_fn: GenerateFn, model: str, daily_cap: int, topic: str = "",
+                            skill_id: str | None = None, kind: str | None = None) -> list[Draft]:
+    """Ask the AI for two exercises for the next step on the ladder (or the skill and
+    kind the parent picked) and keep them as open drafts. Raises AIFailed."""
     global _suggesting
     # No await between the checks and the flag, so two requests cannot both pass.
     if _suggesting:
         raise AIFailed(BUSY_MESSAGE)
     if not core.can_call_llm(llm_calls_today(conn), daily_cap):
         raise AIFailed(SUGGEST_CAP_MESSAGE)
+    try:
+        step, target = plan_target(conn, ladder, skill_id, kind)
+    except ValueError as e:
+        raise AIFailed(str(e)) from e
     titles, messages = suggestion_inputs(conn)
     with conn:  # counted before the call, like reviews
         call_id = conn.execute(
@@ -365,7 +520,7 @@ async def suggest_exercises(conn: sqlite3.Connection, generate_fn: GenerateFn, m
         ).lastrowid
     _suggesting = True
     try:
-        generated = await generate_fn(titles, messages, topic.strip()[:MAX_TOPIC])
+        generated = await generate_fn(target, titles, messages, topic.strip()[:MAX_TOPIC])
     finally:
         _suggesting = False
     with conn:
@@ -375,8 +530,10 @@ async def suggest_exercises(conn: sqlite3.Connection, generate_fn: GenerateFn, m
         )
         ids = [
             conn.execute(
-                "INSERT INTO exercise_drafts (title, body_md, note, model) VALUES (?, ?, ?, ?)",
-                (d.title.strip(), d.body.strip(), d.note.strip(), generated.model),
+                "INSERT INTO exercise_drafts (title, body_md, note, model, skill_id, kind, "
+                "is_review, task_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (d.title.strip(), d.body.strip(), d.note.strip(), generated.model, step.skill_id,
+                 step.kind, int(step.review), _task_json(d.code, d.answer)),
             ).lastrowid
             for d in (generated.first, generated.second)
         ]
@@ -384,18 +541,24 @@ async def suggest_exercises(conn: sqlite3.Connection, generate_fn: GenerateFn, m
 
 
 def add_draft(conn: sqlite3.Connection, draft_id: int, title: str | None = None,
-              body: str | None = None) -> int:
-    """Turn an open draft into an exercise for the kid, with the parent's edits if any."""
+              body: str | None = None, code: str | None = None,
+              answer: str | None = None) -> int:
+    """Turn an open draft into an exercise for the kid, with the parent's edits if any.
+    The draft's skill, kind and note go with it."""
     draft = get_open_draft(conn, draft_id)
     with conn:  # one transaction: a draft becomes exactly one exercise
-        exercise_id = conn.execute(
-            "INSERT INTO exercises (title, body_md, source, assigned_on) "
-            "VALUES (?, ?, 'ai', date('now', 'localtime'))",
-            ((title or draft.title).strip(), (body or draft.body_md).strip()),
-        ).lastrowid
+        exercise_id = _insert_exercise(
+            conn, title or draft.title, body or draft.body_md, "ai", draft.skill_id, draft.kind,
+            draft.is_review, draft.note, draft.code if code is None else code,
+            draft.answer if answer is None else answer)
         conn.execute("UPDATE exercise_drafts SET status = 'added', exercise_id = ? WHERE id = ?",
                      (exercise_id, draft_id))
     return exercise_id
+
+
+def add_all_drafts(conn: sqlite3.Connection) -> list[int]:
+    """Add every open draft as it is (the parent's "Add all")."""
+    return [add_draft(conn, d.id) for d in open_drafts(conn)]
 
 
 def discard_draft(conn: sqlite3.Connection, draft_id: int) -> Draft:
@@ -431,8 +594,19 @@ def _move(conn: sqlite3.Connection, exercise: Exercise, event: Event) -> None:
     )
 
 
+def _task(row: sqlite3.Row) -> tuple[str, str]:
+    task = json.loads(row["task_json"]) if row["task_json"] else {}
+    return task.get("code", ""), task.get("answer", "")
+
+
 def _exercise(row: sqlite3.Row) -> Exercise:
     return Exercise(
         row["id"], row["title"], row["body_md"], Status(row["status"]), row["round"],
-        row["assigned_on"],
+        row["assigned_on"], row["skill_id"], row["kind"], bool(row["is_review"]), row["note"],
+        *_task(row),
     )
+
+
+def _draft(row: sqlite3.Row) -> Draft:
+    return Draft(row["id"], row["title"], row["body_md"], row["note"], row["skill_id"],
+                 row["kind"], bool(row["is_review"]), *_task(row))

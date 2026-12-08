@@ -249,14 +249,37 @@ def next_step(ladder: Ladder, states: dict[str, SkillState], today: date,
            and state.next_review <= today]
     if due:
         _, _, skill = min(due, key=lambda t: (t[0], t[1]))
-        return Step(skill.id, review_kind(skill, states[skill.id].reviews), review=True)
+        return step_for(ladder, states, skill.id)
     for skill in ladder.skills:
-        state = states[skill.id]
-        if state.status in (Status.KNOWN, Status.CAN_DO):
-            continue
-        missing = [k for k in skill.steps if k not in state.steps_done]
-        return Step(skill.id, missing[0] if missing else "make")
+        if states[skill.id].status not in (Status.KNOWN, Status.CAN_DO):
+            return step_for(ladder, states, skill.id)
     return None
+
+
+def step_for(ladder: Ladder, states: dict[str, SkillState], skill_id: str) -> Step:
+    """The step for one skill (when the parent picks the skill): a review if he
+    can already do it, else its first missing step (more Makes once all are done)."""
+    skill = ladder.skill(skill_id)
+    if skill is None:
+        raise KeyError(skill_id)
+    state = states[skill_id]
+    if state.status in (Status.KNOWN, Status.CAN_DO):
+        return Step(skill_id, review_kind(skill, state.reviews), review=True)
+    missing = [k for k in skill.steps if k not in state.steps_done]
+    return Step(skill_id, missing[0] if missing else "make")
+
+
+FUNCTIONS_KEYWORD = "def"
+
+
+def functions_allowed(ladder: Ladder, states: dict[str, SkillState], skill_id: str) -> bool:
+    """May an exercise for this skill ask him to write functions? Yes once a
+    skill with the keyword `def` is this skill, or one he knows or practises."""
+    skill = ladder.skill(skill_id)
+    if skill is not None and FUNCTIONS_KEYWORD in skill.keywords:
+        return True
+    return any(FUNCTIONS_KEYWORD in s.keywords and states[s.id].status is not Status.NOT_STARTED
+               for s in ladder.skills)
 
 
 def review_kind(skill: Skill, reviews_done: int) -> str:
@@ -272,6 +295,18 @@ def position(ladder: Ladder, skill_id: str, kind: str) -> Position | None:
                 step = skill.steps.index(kind) + 1 if kind in skill.steps else None
                 return Position(level, level_number, skill, skill_number, step)
     return None
+
+
+def step_label(ladder: Ladder, skill_id: str | None, kind: str, review: bool = False) -> str:
+    """'L2 Decisions · elif · Predict' for something on the ladder, '' if it is not."""
+    if not skill_id:
+        return ""
+    kind_text = KIND_LABELS[kind] + (" (review)" if review else "")
+    skill = ladder.skill(skill_id)
+    if skill is None:
+        return f"(removed skill) · {kind_text}"
+    level = ladder.level(skill.level_id)
+    return f"{level.id} {level.title} · {skill.title} · {kind_text}"
 
 
 def current_level(ladder: Ladder, states: dict[str, SkillState]) -> Level | None:

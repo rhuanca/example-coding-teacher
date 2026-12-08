@@ -20,7 +20,7 @@ class InitDbTest(unittest.TestCase):
         }
         self.assertEqual(
             names, {"users", "exercises", "submissions", "reviews", "feedback", "llm_calls",
-                    "exercise_drafts"}
+                    "exercise_drafts", "skill_marks"}
         )
 
     def test_upgrades_a_version_1_database_and_keeps_its_data(self):
@@ -30,9 +30,35 @@ class InitDbTest(unittest.TestCase):
         self.conn.execute("INSERT INTO exercises (title, body_md, source) VALUES ('T', 'B', 'pasted')")
         self.conn.commit()
         db.init_db(self.conn)
-        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], db.SCHEMA_VERSION)
         self.assertEqual(self.conn.execute("SELECT title FROM exercises").fetchone()[0], "T")
         self.conn.execute("SELECT * FROM exercise_drafts").fetchall()
+
+    def test_upgrades_a_version_2_database_and_keeps_its_data(self):
+        from importlib.resources import files
+
+        for name in ("schema.sql", "schema_2.sql"):
+            self.conn.executescript(files("coding_teacher").joinpath(name).read_text())
+        self.conn.execute("INSERT INTO exercises (title, body_md, source, status) "
+                          "VALUES ('Old', 'B', 'ai', 'done')")
+        self.conn.execute("INSERT INTO exercise_drafts (title, body_md, note, model) "
+                          "VALUES ('D', 'B', 'N', 'm')")
+        self.conn.commit()
+        db.init_db(self.conn)
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 3)
+        old = self.conn.execute("SELECT title, status, skill_id, kind, is_review, note, task_json, "
+                                "on_own FROM exercises").fetchone()
+        self.assertEqual(tuple(old), ("Old", "done", None, "make", 0, "", None, None))
+        draft = self.conn.execute("SELECT note, kind, skill_id FROM exercise_drafts").fetchone()
+        self.assertEqual(tuple(draft), ("N", "make", None))
+
+    def test_kind_and_marks_are_checked(self):
+        db.init_db(self.conn)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO exercises (title, body_md, source, kind) "
+                              "VALUES ('t', 'b', 'pasted', 'guess')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO skill_marks (skill_id, mark) VALUES ('elif', 'maybe')")
 
     def test_is_safe_to_run_twice(self):
         db.init_db(self.conn)

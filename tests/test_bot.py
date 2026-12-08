@@ -17,6 +17,7 @@ from coding_teacher.config import Config
 from coding_teacher.core import Status
 from coding_teacher.runner import ReviewRunner
 from tests.support import (
+    LADDER,
     AIFailed,
     FakeGenerator,
     FakeReviewer,
@@ -117,7 +118,7 @@ class BotTestCase(unittest.IsolatedAsyncioTestCase):
         self.conn = memory_db()
         self.addCleanup(self.conn.close)
         self.reviewer = FakeReviewer()
-        self.runner = ReviewRunner(self.conn, self.reviewer, "m", daily_cap=5)
+        self.runner = ReviewRunner(self.conn, self.reviewer, "m", daily_cap=5, ladder=LADDER)
         self.runner.retry_seconds = 0
         self.telegram = FakeTelegram()
         self.generator = FakeGenerator()
@@ -168,12 +169,32 @@ class NotificationTest(BotTestCase):
         self.assertIn("Review ready: Sum (round 1 of 2)", text)
         self.assertIn("Kid reads: Put lines 1-3 in a function (1).", text)
         self.assertIn("Kid reads: Rename x to total on line 2 (1).", text)
+        self.assertIn("First line (what works well)\nKid reads: Line 3 adds the numbers correctly (1).",
+                      text)
         markup = self.telegram.last_markup()
-        self.assertEqual(labels(markup), ["Send 2 changes to the kid", "Edit 1", "Drop 1",
+        self.assertEqual(labels(markup), ["Send 2 changes to the kid",
+                                          "Edit first line", "Drop first line",
+                                          "Edit 1", "Drop 1",
                                           "Edit 2", "Drop 2", "Ask the AI again",
                                           "Mark as done…", "Open in web"])
         self.assertEqual(markup.inline_keyboard[-1][1].url,
                          f"https://teacher.example/parent/exercise/{self.ex}")
+
+    async def test_a_review_with_no_change(self):
+        self.runner._review_fn = FakeReviewer(changes=0)
+        await self.kid_sends()
+        text = self.telegram.messages()[-1]
+        self.assertIn("No change: the AI says the code does what the task asks.", text)
+        self.assertEqual(labels(self.telegram.last_markup())[:3],
+                         ["Send the first line only to the kid", "Edit first line",
+                          "Drop first line"])
+
+    async def test_the_step_on_the_path_is_shown(self):
+        self.ex = service.create_exercise(self.conn, "Grades", "B", skill_id="elif",
+                                          kind="predict", code="print(1)")
+        await self.kid_sends()
+        self.assertIn("Review ready: Grades (round 1 of 2)\nL2 Decisions · elif",
+                      self.telegram.messages()[-1])
 
     async def test_typing_is_shown_before_sending(self):
         await self.kid_sends()
@@ -272,7 +293,7 @@ class ButtonTest(BotTestCase):
         await self.press("edit", n=1)
         message = FakeMessage("just chatting")  # not a reply to the prompt
         await self.bot.on_text(update(message=message), None)
-        self.assertIn("press Edit 1 or Edit 2", message.replies[0])
+        self.assertIn("press an Edit button", message.replies[0])
         self.assertEqual(len(self.bot.pending_edits), 1)
 
     async def test_each_prompt_edits_its_own_exercise(self):
@@ -290,15 +311,15 @@ class ButtonTest(BotTestCase):
         await self.bot.on_button(update(query=query), None)
         # Answering the first prompt changes Sum's change 1, not Other's change 2.
         await self.bot.on_text(update(message=FakeMessage("for sum", reply_to=sum_prompt)), None)
-        self.assertEqual(self.bot.drafts[self.review_id()][0], "for sum")
+        self.assertEqual(self.bot.drafts[self.review_id()][1], "for sum")
         other_drafts = self.bot.drafts[service.latest_review(self.conn, other).id]
         self.assertNotIn("for sum", other_drafts)
 
     async def test_drop_and_bring_back(self):
         query = await self.press("drop", n=1)
         self.assertIn("Kid reads: (dropped, was: Put lines 1-3", query.edited_text)
-        self.assertEqual(labels(query.edited_markup)[:3],
-                         ["Send 1 change to the kid", "Edit 1", "Bring back 1"])
+        self.assertEqual(labels(query.edited_markup)[3:5], ["Edit 1", "Bring back 1"])
+        self.assertEqual(labels(query.edited_markup)[0], "Send 1 change to the kid")
         query = await self.press("drop", n=1)
         self.assertIn("Kid reads: Put lines 1-3 in a function (1).", query.edited_text)
 
@@ -308,10 +329,35 @@ class ButtonTest(BotTestCase):
         self.assertEqual(service.feedback_for(self.conn, self.ex)[0].changes,
                          ["Rename x to total on line 2 (1)."])
 
-    async def test_drop_both_hides_send(self):
+    async def test_drop_both_changes_sends_the_first_line_only(self):
         await self.press("drop", n=1)
         query = await self.press("drop", n=2)
+        self.assertEqual(labels(query.edited_markup)[0], "Send the first line only to the kid")
+        await self.press("send")
+        feedback = service.feedback_for(self.conn, self.ex)[0]
+        self.assertEqual((feedback.praise, feedback.changes),
+                         ("Line 3 adds the numbers correctly (1).", []))
+
+    async def test_drop_everything_hides_send(self):
+        for n in (0, 1, 2):
+            query = await self.press("drop", n=n)
         self.assertNotIn("Send", " ".join(labels(query.edited_markup)))
+
+    async def test_edit_the_first_line_then_send(self):
+        await self.press("edit", n=0)
+        self.assertIn("Send the new text for the first line", self.telegram.messages()[-1])
+        await self.reply_to_prompt("Line 3 works.")
+        self.assertIn("Kid reads: Line 3 works.", self.telegram.last_review_text)
+        await self.press("send")
+        self.assertEqual(service.feedback_for(self.conn, self.ex)[0].praise, "Line 3 works.")
+        self.assertTrue(self.telegram.messages()[-1].startswith(
+            "Sent to the kid (Sum):\nLine 3 works.\nChange 1 of 2:"))
+
+    async def test_drop_and_bring_back_the_first_line(self):
+        query = await self.press("drop", n=0)
+        self.assertIn("Kid reads: (dropped, was: Line 3 adds", query.edited_text)
+        query = await self.press("drop", n=0)
+        self.assertIn("Kid reads: Line 3 adds the numbers correctly (1).", query.edited_text)
 
     async def test_out_of_date_message_never_sends(self):
         # The parent edited change 2; the old message (with the old text) is pressed.
@@ -379,7 +425,7 @@ class ButtonTest(BotTestCase):
         self.assertEqual(message.replies[-1], "This exercise is finished.")
 
     async def test_bad_change_number(self):
-        query = await self.press("drop", n=0)
+        query = await self.press("drop", n=3)
         self.assertIn("does not work", query.answers[-1])
 
     async def test_garbage_button(self):
@@ -453,6 +499,13 @@ class SuggestionTest(BotTestCase):
         self.assertEqual(labels(self.telegram.last_markup()),
                          ["Add for the kid", "Discard", "Edit in web"])
 
+    async def test_a_suggestion_shows_its_step_program_and_answer(self):
+        await self.new()
+        text = self.telegram.messages()[0]
+        self.assertIn("Count evens 1\nL1 Basics · print and input · Predict\n", text)
+        self.assertIn("The program that comes with it:\ntotal = 0", text)
+        self.assertIn("What it prints (only you see this):\n3", text)
+
     async def test_failure_is_told(self):
         self.generator.fail_with = AIFailed("The AI service is busy.")
         message = await self.new()
@@ -512,7 +565,7 @@ class StartupTest(unittest.IsolatedAsyncioTestCase):
 
         conn = memory_db()
         self.addCleanup(conn.close)
-        parent_bot = ParentBot(conn, ReviewRunner(conn, FakeReviewer(), "m", 5),
+        parent_bot = ParentBot(conn, ReviewRunner(conn, FakeReviewer(), "m", 5, LADDER),
                                FakeTelegram(), PARENT, "Dad")
         parent_bot.application = BrokenApplication()
         with self.assertLogs("coding_teacher.bot", "ERROR"):
@@ -537,8 +590,9 @@ class TextTest(unittest.TestCase):
         exercise = service.Exercise(1, "T", "B", Status.AWAITING_PARENT, 1, "2026-12-06")
         suggestion = {"category": "logic", "line_hint": "1", "why_for_parent": "w" * 3000,
                       "draft_for_kid": "d"}
-        review = service.StoredReview(1, "ready", "s" * 3000, [suggestion, suggestion], None)
-        self.assertLessEqual(len(review_text(exercise, review, ["a", "b"])), 4096)
+        review = service.StoredReview(1, "ready", "s" * 3000, [suggestion, suggestion], None,
+                                      praise="p")
+        self.assertLessEqual(len(review_text(exercise, review, ["p", "a", "b"])), 4096)
 
 
 class CredentialTest(unittest.TestCase):
@@ -553,7 +607,7 @@ class CredentialTest(unittest.TestCase):
                         telegram_token=DUMMY_TOKEN, telegram_parent_chat_id=PARENT)
         conn = memory_db()
         self.addCleanup(conn.close)
-        parent_bot = ParentBot.create(config, conn, ReviewRunner(conn, FakeReviewer(), "m", 5),
+        parent_bot = ParentBot.create(config, conn, ReviewRunner(conn, FakeReviewer(), "m", 5, LADDER),
                                       make_suggest(conn, FakeGenerator()))
         self.assertEqual(parent_bot.application.bot.base_url, TELEGRAM_API + DUMMY_TOKEN)
 

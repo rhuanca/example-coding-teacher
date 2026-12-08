@@ -49,12 +49,17 @@ Set a monthly spend limit in the Anthropic Console as a backstop to the daily ca
 
 ## Exercise suggestions
 
-On the parent page, "Suggest 2 exercises" (with an optional topic) asks the AI
-for two new exercises. It sees past exercise titles and your recent messages to
-the kid, so it practises what the kid was asked to fix and does not repeat
-itself. Suggestions wait under "Suggested by the AI" until you edit and add
-them, or discard them; nothing reaches the kid before that. In Telegram,
-`/new` (or `/new lists`) does the same, with Add and Discard buttons.
+On the parent page, "Suggest 2 exercises" asks the AI for two exercises for
+the next step on the learning path (shown above the button). You can pick
+another skill or kind, and add an extra wish such as "about trains". The AI
+sees what the kid has learned, past exercise titles and your recent messages
+to the kid. Suggestions wait under "Suggested by the AI" until you edit and
+add them (one by one, or "Add all"), or discard them; nothing reaches the kid
+before that. In Telegram, `/new` (or `/new trains`) does the same, with Add
+and Discard buttons.
+
+Reviews start with one line on what works well, then zero, one or two changes.
+You can edit or drop each part before sending.
 
 ## Learning path
 
@@ -68,6 +73,14 @@ uv run teacher check-curriculum
 ```
 
 `teacher serve` refuses to start with an invalid ladder.
+
+Tell the app what the kid already knows, so suggestions start at the right
+step (level ids such as `L1`, or skill ids such as `elif`):
+
+```bash
+uv run teacher mark-known L1
+uv run teacher mark-known --undo elif   # remove a mark
+```
 
 ## Telegram (optional)
 

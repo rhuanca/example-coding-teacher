@@ -3,7 +3,7 @@ import unittest
 
 from coding_teacher import service
 from coding_teacher.core import InvalidTransition, Status
-from tests.support import FakeReviewer, ReviewFailed, memory_db
+from tests.support import LADDER, FakeReviewer, ReviewFailed, memory_db
 
 CAP = 5
 
@@ -17,7 +17,7 @@ class ServiceTestCase(unittest.TestCase):
 
     def review(self, reviewer=None, cap=CAP):
         asyncio.run(
-            service.run_review(self.conn, reviewer or self.reviewer, self.ex, "m", cap)
+            service.run_review(self.conn, reviewer or self.reviewer, self.ex, "m", cap, LADDER)
         )
 
     def status(self):
@@ -50,7 +50,7 @@ class FullFlowTest(ServiceTestCase):
         service.send_feedback(self.conn, self.ex, ["Rename x."])
         service.kid_submit(self.conn, self.ex, "total = 1", None)
         self.review()
-        exercise, code, round_, earlier = self.reviewer.calls[1]
+        exercise, code, round_, earlier, _level = self.reviewer.calls[1]
         self.assertEqual((exercise, code, round_), ("Add the numbers.", "total = 1", 2))
         self.assertEqual(earlier, ["Change 1 of 1: Rename x."])
 
@@ -71,8 +71,13 @@ class ParentChoicesTest(ServiceTestCase):
         ).fetchone()[0]
 
     def test_approve_unchanged(self):
-        service.send_feedback(self.conn, self.ex, self.drafts())
+        praise = service.latest_review(self.conn, self.ex).praise
+        service.send_feedback(self.conn, self.ex, self.drafts(), praise)
         self.assertEqual(self.last_action(), "approved")
+
+    def test_dropping_the_praise_is_an_edit(self):
+        service.send_feedback(self.conn, self.ex, self.drafts())
+        self.assertEqual(self.last_action(), "edited")
 
     def test_edit_one(self):
         service.send_feedback(self.conn, self.ex, [self.drafts()[0], "My own words."])

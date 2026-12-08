@@ -1,8 +1,8 @@
 """Telegram bot for the parent.
 
-Pushes "review ready" messages (the kid's code as a .py file, then the AI's two
-suggestions with buttons), lets the parent send, edit, drop, ask again or mark
-done, answers /today, and /new asks the AI for two new exercises. It talks only to the parent; everything else is
+Pushes "review ready" messages (the kid's code as a .py file, then the AI's
+first line and up to two changes, with buttons), lets the parent send, edit,
+drop, ask again or mark done, answers /today, and /new asks the AI for two new exercises. It talks only to the parent; everything else is
 ignored. Messages are plain text: no Markdown, so code and AI text need no
 escaping.
 
@@ -29,7 +29,7 @@ from telegram.ext import (
     filters,
 )
 
-from coding_teacher import core, service
+from coding_teacher import core, curriculum, service
 from coding_teacher.config import Config
 from coding_teacher.core import MAX_ROUNDS, Status
 from coding_teacher.reviewer import AIFailed
@@ -45,9 +45,9 @@ WAS_LENGTH = 60
 
 HELP = (
     "I send you each AI review when it is ready: first the kid's code as a file, then "
-    "the two changes the AI suggests.\n\n"
+    "the AI's first line (what works well) and up to two changes.\n\n"
     '"Why" is only for you. "Kid reads" is exactly what the kid sees, under "Message from '
-    '{parent_name}". Edit or drop a change, then press Send.\n\n'
+    '{parent_name}". Edit or drop any part, then press Send.\n\n'
     "/today lists today's exercises.\n/cancel stops an edit and keeps the text.\n"
     "/new asks the AI for 2 new exercises. Add a topic if you like: /new lists"
 )
@@ -65,7 +65,7 @@ class Press:
     action: str  # send | edit | drop | again | done | done_yes | draft_add | draft_drop
     exercise_id: int  # for draft_add and draft_drop: the draft's id
     review_id: int
-    n: int = 0  # which change (1 or 2), for edit and drop
+    n: int = 0  # for edit and drop: 0 the first line, 1 or 2 a change
 
     def data(self) -> str:
         return f"{self.action}:{self.exercise_id}:{self.review_id}:{self.n}"
@@ -102,11 +102,21 @@ async def typing(bot, chat_id: int):
 
 
 def review_text(exercise: service.Exercise, review: service.StoredReview,
-                drafts: list[str]) -> str:
+                drafts: list[str], label: str = "") -> str:
+    """`drafts`: what the kid will read: [first line, change 1, change 2...]."""
     last = exercise.round >= MAX_ROUNDS
     round_text = f"round {exercise.round} of {MAX_ROUNDS}" + (", last round" if last else "")
-    lines = [f"Review ready: {exercise.title} ({round_text})", "", review.parent_summary or ""]
-    for i, (suggestion, draft) in enumerate(zip(review.suggestions, drafts, strict=True), 1):
+    lines = [f"Review ready: {exercise.title} ({round_text})"]
+    if label:
+        lines.append(label)
+    lines += ["", review.parent_summary or "", "", "First line (what works well)"]
+    if drafts[0]:
+        lines.append(f"Kid reads: {drafts[0]}")
+    else:
+        lines.append(f"Kid reads: (dropped, was: {_short(review.praise)})")
+    if not review.suggestions:
+        lines += ["", "No change: the AI says the code does what the task asks."]
+    for i, (suggestion, draft) in enumerate(zip(review.suggestions, drafts[1:], strict=True), 1):
         if draft:
             reads = f"Kid reads: {draft}"
         else:
@@ -132,14 +142,16 @@ def review_buttons(exercise: service.Exercise, review_id: int, drafts: list[str]
                                                                n).data())
 
     rows = []
-    count = sum(1 for d in drafts if d)
-    if count:
-        label = f"Send {count} change{'s' if count > 1 else ''}"
+    count = sum(1 for d in drafts[1:] if d)
+    if count or drafts[0]:
+        label = (f"Send {count} change{'s' if count > 1 else ''}" if count
+                 else "Send the first line only")
         label += " (last round)" if exercise.round >= MAX_ROUNDS else " to the kid"
         rows.append([button(label, "send")])
-    for n, draft in enumerate(drafts, 1):
-        rows.append([button(f"Edit {n}", "edit", n),
-                     button(f"Drop {n}" if draft else f"Bring back {n}", "drop", n)])
+    for n, draft in enumerate(drafts):
+        name = "first line" if n == 0 else str(n)
+        rows.append([button(f"Edit {name}", "edit", n),
+                     button(f"Drop {name}" if draft else f"Bring back {name}", "drop", n)])
     rows.append([button("Ask the AI again", "again")])
     last_row = [button("Mark as done…", "done")]
     if public_url:
@@ -249,6 +261,10 @@ class ParentBot:
                     self.chat_id,
                     f"{exercise.title}: the kid sent the final version. The exercise is finished.")
 
+    def _label(self, item) -> str:
+        return curriculum.step_label(self.runner.ladder, item.skill_id, item.kind,
+                                     item.is_review)
+
     async def send_review(self, exercise: service.Exercise, with_code: bool) -> None:
         review = service.latest_review(self.conn, exercise.id)
         drafts = self._drafts(review)
@@ -257,7 +273,7 @@ class ParentBot:
                 await self._send_code(exercise, f"Code, round {exercise.round} of {MAX_ROUNDS}")
             await self.bot.send_message(
                 self.chat_id,
-                review_text(exercise, review, drafts),
+                review_text(exercise, review, drafts, self._label(exercise)),
                 reply_markup=review_buttons(exercise, review.id, drafts, self.public_url),
             )
 
@@ -280,7 +296,8 @@ class ParentBot:
             if e.status is Status.FEEDBACK_SENT:
                 feedback = service.feedback_for(self.conn, e.id)
                 step += " · sent, seen" if feedback and feedback[-1].seen else " · sent, not seen yet"
-            lines.append(f"- {e.title}: {step}")
+            label = self._label(e)
+            lines.append(f"- {e.title}{f' [{label}]' if label else ''}: {step}")
         if drafts:
             lines.append(f"- AI suggestions waiting for you: {len(drafts)}")
         await update.message.reply_text(_fit("\n".join(lines)))
@@ -307,8 +324,17 @@ class ParentBot:
             await self.send_draft(d, i, len(drafts))
 
     async def send_draft(self, draft: service.Draft, n: int, count: int) -> None:
-        text = (f"Suggestion {n} of {count}: {draft.title}\n\n{draft.body_md}\n\n"
-                f"Why (only you see this): {draft.note}")
+        label = self._label(draft)
+        text = f"Suggestion {n} of {count}: {draft.title}\n"
+        if label:
+            text += f"{label}\n"
+        text += f"\n{draft.body_md}\n\n"
+        if draft.code:
+            text += f"The program that comes with it:\n{draft.code}\n\n"
+        if draft.answer:
+            what = "The bug" if draft.kind == "fix" else "What it prints"
+            text += f"{what} (only you see this):\n{draft.answer}\n\n"
+        text += f"Why (only you see this): {draft.note}"
         row = [
             InlineKeyboardButton("Add for the kid", callback_data=Press("draft_add", draft.id,
                                                                         0).data()),
@@ -340,7 +366,7 @@ class ParentBot:
         key = replied_to.message_id if replied_to else None
         if key not in self.pending_edits:
             await update.message.reply_text(
-                "To change what the kid reads, press Edit 1 or Edit 2 under the review first. "
+                "To change what the kid reads, press an Edit button under the review first. "
                 "/today lists today's exercises.")
             return
         exercise_id, review_id, n = self.pending_edits.pop(key)
@@ -349,7 +375,7 @@ class ParentBot:
             await update.message.reply_text(self._stale_reason(exercise_id, review_id))
             return
         review = service.latest_review(self.conn, exercise_id)
-        self._drafts(review)[n - 1] = update.message.text.strip()
+        self._drafts(review)[n] = update.message.text.strip()
         await self.send_review(exercise, with_code=False)
 
     async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -381,33 +407,35 @@ class ParentBot:
         exercise, review = await self._shown_review(query, press)
         if exercise is None:
             return
-        changes = self._drafts(review)
+        praise, *changes = self._drafts(review)
         try:
-            service.send_feedback(self.conn, exercise.id, changes)
+            service.send_feedback(self.conn, exercise.id, changes, praise)
         except ValueError:
-            await query.answer("Every change is dropped. Bring one back, or mark as done.",
+            await query.answer("Everything is dropped. Bring something back, or mark as done.",
                                show_alert=True)
             return
         self.drafts.pop(review.id, None)
         sent = [c for c in changes if c.strip()]
         await query.answer("Sent.")
         await query.edit_message_reply_markup(None)
-        listing = "\n".join(f"Change {i} of {len(sent)}: {c}" for i, c in enumerate(sent, 1))
+        listing = [praise.strip()] if praise.strip() else []
+        listing += [f"Change {i} of {len(sent)}: {c}" for i, c in enumerate(sent, 1)]
         await self.bot.send_message(self.chat_id, _fit(f"Sent to the kid ({exercise.title}):\n"
-                                                       f"{listing}"))
+                                                       + "\n".join(listing)))
 
     async def _press_edit(self, query, press: Press) -> None:
         exercise, review = await self._shown_review(query, press)
         if exercise is None:
             return
-        current = self._drafts(review)[press.n - 1]
+        current = self._drafts(review)[press.n]
         await query.answer()
         # This message is replaced by a new one after the edit; take its buttons away.
         await query.edit_message_reply_markup(None)
         prompt = await self.bot.send_message(
             self.chat_id,
             f"Now the kid reads: {current or '(dropped)'}\n\n"
-            f"Send the new text for change {press.n} ({exercise.title}). "
+            f"Send the new text for {'the first line' if press.n == 0 else f'change {press.n}'} "
+            f"({exercise.title}). "
             "Send /cancel to keep it.",
             reply_markup=ForceReply(input_field_placeholder="What the kid reads"),
         )
@@ -418,14 +446,16 @@ class ParentBot:
         if exercise is None:
             return
         drafts = self._drafts(review)
-        if drafts[press.n - 1]:
-            drafts[press.n - 1] = ""
-            await query.answer(f"Change {press.n} dropped.")
+        name = "The first line" if press.n == 0 else f"Change {press.n}"
+        if drafts[press.n]:
+            drafts[press.n] = ""
+            await query.answer(f"{name} dropped.")
         else:
-            drafts[press.n - 1] = review.suggestions[press.n - 1]["draft_for_kid"]
-            await query.answer(f"Change {press.n} is back.")
+            drafts[press.n] = (review.praise if press.n == 0
+                               else review.suggestions[press.n - 1]["draft_for_kid"])
+            await query.answer(f"{name} is back.")
         await query.edit_message_text(
-            review_text(exercise, review, drafts),
+            review_text(exercise, review, drafts, self._label(exercise)),
             reply_markup=review_buttons(exercise, review.id, drafts, self.public_url),
         )
 
@@ -524,11 +554,11 @@ class ParentBot:
             return None, None
         review = service.latest_review(self.conn, exercise.id)
         drafts = self._drafts(review)
-        if not 1 <= press.n <= len(drafts) and press.action != "send":
+        if not 0 <= press.n < len(drafts) and press.action != "send":
             await query.answer("This button does not work any more.")
             return None, None
         shown = (getattr(query.message, "text", None) or "").strip()
-        if shown != review_text(exercise, review, drafts).strip():
+        if shown != review_text(exercise, review, drafts, self._label(exercise)).strip():
             await query.answer("This message is out of date, so nothing happened. "
                                "The current version is below.", show_alert=True)
             with contextlib.suppress(Exception):
@@ -567,8 +597,10 @@ class ParentBot:
         return "This review is not open any more."
 
     def _drafts(self, review: service.StoredReview) -> list[str]:
+        """What the kid will read: [first line, change 1, change 2...], as edited so far."""
         if review.id not in self.drafts:
-            self.drafts[review.id] = [s["draft_for_kid"] for s in review.suggestions]
+            self.drafts[review.id] = [review.praise] + [s["draft_for_kid"]
+                                                       for s in review.suggestions]
         return self.drafts[review.id]
 
     async def _send_code(self, exercise: service.Exercise, caption: str) -> None:

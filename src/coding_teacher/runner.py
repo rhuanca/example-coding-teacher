@@ -9,7 +9,7 @@ import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
 
-from coding_teacher import service
+from coding_teacher import curriculum, service
 
 log = logging.getLogger(__name__)
 
@@ -21,8 +21,9 @@ NOTIFY_ATTEMPTS = 3
 
 class ReviewRunner:
     def __init__(self, conn: sqlite3.Connection, review_fn: service.ReviewFn, model: str,
-                 daily_cap: int):
+                 daily_cap: int, ladder: curriculum.Ladder):
         self._conn = conn
+        self.ladder = ladder  # also read by the Telegram bot
         self._review_fn = review_fn
         self._model = model
         self.daily_cap = daily_cap
@@ -46,7 +47,8 @@ class ReviewRunner:
     async def _review(self, exercise_id: int) -> None:
         try:
             await service.run_review(
-                self._conn, self._review_fn, exercise_id, self._model, self.daily_cap
+                self._conn, self._review_fn, exercise_id, self._model, self.daily_cap,
+                self.ladder,
             )
         finally:
             await self._notify(exercise_id)
