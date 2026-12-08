@@ -3,6 +3,18 @@
 {% block heading %}Progress{% endblock %}
 {% block content %}
 <section class="card">
+  <h2>His programs</h2>
+  {% for card in portfolio %}
+    <details>
+      <summary>{{ card.level.id }} · {{ card.name }} · {{ card.lines }} lines</summary>
+      {% if card.code %}<pre class="code">{{ card.code }}</pre>{% else %}<p class="small">No code stored.</p>{% endif %}
+    </details>
+  {% else %}
+    <p>No project finished yet. A project comes after the skills of a level.</p>
+  {% endfor %}
+</section>
+
+<section class="card">
   <h2>Doing it on his own</h2>
   <p class="small">Make-it exercises per level (reviews not counted). Growth shows as more "on his own" and fewer review rounds.</p>
   {% for g in progress.growth %}

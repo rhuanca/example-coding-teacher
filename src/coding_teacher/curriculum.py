@@ -14,6 +14,9 @@ Everything about progress is derived from those, nothing is stored:
   A review not solved on his own brings the next one back to 2 days and flags
   the skill for the parent; the skill stays can-do (the kid's list of things
   he can do never shrinks).
+- A level's project (its capstone) comes after the level's skills, one
+  milestone at a time; the next level starts when the project is finished.
+  `projects` maps a level id to the number of milestones finished.
 """
 
 import re
@@ -192,9 +195,11 @@ class SkillState:
 
 @dataclass(frozen=True)
 class Step:
-    skill_id: str
+    skill_id: str | None  # None for a project milestone
     kind: str
     review: bool = False
+    project_level: str | None = None  # the level whose project this milestone is
+    milestone: int = 0  # 1, 2, ... for a project milestone
 
 
 @dataclass(frozen=True)
@@ -246,18 +251,24 @@ def skill_states(ladder: Ladder, done: list[Done], known: set[str],
 
 
 def next_step(ladder: Ladder, states: dict[str, SkillState], today: date,
-              allow_review: bool = True) -> Step | None:
+              allow_review: bool = True, projects: dict[str, int] | None = None) -> Step | None:
     """What to practise next: a due review first (if allowed), else the next
-    new step. None when the whole ladder is done and no review is due."""
+    new step of the first level not finished: a skill, then the level's project.
+    None when the whole ladder is done and no review is due."""
     due = [(state.next_review, n, skill) for n, skill in enumerate(ladder.skills)
            if allow_review and (state := states[skill.id]).next_review is not None
            and state.next_review <= today]
     if due:
         _, _, skill = min(due, key=lambda t: (t[0], t[1]))
         return step_for(ladder, states, skill.id)
-    for skill in ladder.skills:
-        if states[skill.id].status not in (Status.KNOWN, Status.CAN_DO):
-            return step_for(ladder, states, skill.id)
+    projects = projects or {}
+    for level in ladder.levels:
+        for skill in level.skills:
+            if states[skill.id].status not in (Status.KNOWN, Status.CAN_DO):
+                return step_for(ladder, states, skill.id)
+        finished = projects.get(level.id, 0)
+        if finished < len(milestones(level.capstone)):
+            return Step(None, "make", project_level=level.id, milestone=finished + 1)
     return None
 
 
@@ -302,8 +313,16 @@ def position(ladder: Ladder, skill_id: str, kind: str) -> Position | None:
     return None
 
 
-def step_label(ladder: Ladder, skill_id: str | None, kind: str, review: bool = False) -> str:
-    """'L2 Decisions · elif · Predict' for something on the ladder, '' if it is not."""
+def step_label(ladder: Ladder, skill_id: str | None, kind: str, review: bool = False,
+               project_level: str | None = None, milestone: int = 0) -> str:
+    """'L2 Decisions · elif · Predict' for something on the ladder,
+    'L3 Repeat until · Project · Milestone 2 of 3' for a project, '' otherwise."""
+    if project_level:
+        level = ladder.level(project_level)
+        if level is None:
+            return f"(removed level) · Project · Milestone {milestone}"
+        return (f"{level.id} {level.title} · Project · Milestone {milestone} of "
+                f"{len(milestones(level.capstone))}")
     if not skill_id:
         return ""
     kind_text = KIND_LABELS[kind] + (" (review)" if review else "")
@@ -321,12 +340,45 @@ def project_name(capstone: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", name).strip()
 
 
-def current_level(ladder: Ladder, states: dict[str, SkillState]) -> Level | None:
-    """The first level with a skill that is not known or can-do."""
-    for level in ladder.levels:
-        if any(states[s.id].status not in (Status.KNOWN, Status.CAN_DO) for s in level.skills):
-            return level
-    return None
+_MILESTONE = re.compile(r"\bMilestone \d+:\s*")
+_THEIR_CHOICE = re.compile(r"\s*Or, if he chooses:.*$", re.DOTALL)
+
+
+def milestones(capstone: str) -> list[str]:
+    """The milestones of a project, in order, from "Milestone 1: ... Milestone 2: ...".
+    A closing "Or, if he chooses: ..." is for the parent and is left out."""
+    parts = [p.strip() for p in _MILESTONE.split(capstone)[1:]]
+    if parts:
+        parts[-1] = _THEIR_CHOICE.sub("", parts[-1]).strip()
+    return [p for p in parts if p]
+
+
+def project_intro(capstone: str) -> str:
+    """The text before the first milestone: what the project is."""
+    return _MILESTONE.split(capstone)[0].strip()
+
+
+def continues(earlier: Level, later: Level) -> bool:
+    """Does the later level's project carry on the earlier one's program?
+    ("My game, version 2" carries on "My game, version 1".)"""
+    def family(level: Level) -> str:
+        return project_name(level.capstone).split(",")[0].strip()
+
+    return bool(earlier.capstone and later.capstone) and family(earlier) == family(later)
+
+
+def level_finished(level: Level, states: dict[str, SkillState],
+                   projects: dict[str, int] | None = None) -> bool:
+    """Every skill known or can-do, and the project (if any) finished."""
+    return (all(states[s.id].status in (Status.KNOWN, Status.CAN_DO) for s in level.skills)
+            and (projects or {}).get(level.id, 0) >= len(milestones(level.capstone)))
+
+
+def current_level(ladder: Ladder, states: dict[str, SkillState],
+                  projects: dict[str, int] | None = None) -> Level | None:
+    """The first level that is not finished: a skill not known or can-do, or its
+    project not finished."""
+    return next((lv for lv in ladder.levels if not level_finished(lv, states, projects)), None)
 
 
 def level_text(ladder: Ladder, states: dict[str, SkillState]) -> str:

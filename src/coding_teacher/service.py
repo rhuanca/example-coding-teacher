@@ -13,7 +13,7 @@ from importlib.resources import files
 
 from coding_teacher import answers, core, curriculum
 from coding_teacher.core import Event, InvalidTransition, Status
-from coding_teacher.generator import Generated, Target
+from coding_teacher.generator import Generated, Milestone, Target
 from coding_teacher.reviewer import AIFailed, Review, ReviewFailed
 
 # (exercise text, code, round, earlier messages to the kid, child level) -> Review
@@ -71,6 +71,8 @@ class Exercise:
     done_at: str | None = None  # UTC text, as SQLite stores it
     kid_answer: dict | None = None  # Predict / Order the lines: see schema_5.sql
     trace: dict | None = None  # how the values change (Predict, Fix): shown after answering
+    project_level: str | None = None  # a project milestone: the level of the project
+    milestone: int = 0
 
     @property
     def answered(self) -> bool:
@@ -112,6 +114,8 @@ class Draft:
     code: str = ""
     answer: str = ""
     trace: dict | None = None
+    project_level: str | None = None
+    milestone: int = 0
 
 
 @dataclass(frozen=True)
@@ -131,7 +135,8 @@ def load_ladder() -> curriculum.Ladder:
 
 
 _EXERCISE_COLUMNS = ("id, title, body_md, status, round, assigned_on, skill_id, kind, "
-                     "is_review, note, task_json, on_own, done_at, kid_answer")
+                     "is_review, note, task_json, on_own, done_at, kid_answer, project_level, "
+                     "milestone")
 
 
 def get_exercise(conn: sqlite3.Connection, exercise_id: int) -> Exercise:
@@ -272,6 +277,11 @@ def child_level(conn: sqlite3.Connection, ladder: curriculum.Ladder,
     if skill is not None:
         text += (f"\nThis exercise practises: {skill.title} ({skill.can_do}) "
                  f"Kind: {curriculum.KIND_LABELS[exercise.kind]}.")
+    level = ladder.level(exercise.project_level) if exercise and exercise.project_level else None
+    if level is not None:
+        text += (f"\nThis exercise is milestone {exercise.milestone} of the level's project: "
+                 f"{curriculum.project_intro(level.capstone)} Earlier milestones are already "
+                 "in his program.")
     return text
 
 
@@ -286,9 +296,13 @@ def plan_target(conn: sqlite3.Connection, ladder: curriculum.Ladder, skill_id: s
         step = curriculum.step_for(ladder, states, skill_id)
     else:
         step = curriculum.next_step(ladder, states, local_today(),
-                                    allow_review=not review_given_today(conn))
+                                    allow_review=not review_given_today(conn),
+                                    projects=project_progress(conn, ladder))
         if step is None:
-            raise ValueError("Every skill on the ladder is done. Pick a skill to practise.")
+            raise ValueError("Every skill and project on the ladder is done. "
+                             "Pick a skill to practise.")
+    if step.project_level:  # a milestone is always Make it: a chosen kind does not apply
+        return step, project_target(conn, ladder, states, step)
     if kind:
         if kind not in curriculum.KINDS:
             raise ValueError("That kind of exercise does not exist.")
@@ -305,27 +319,144 @@ def plan_target(conn: sqlite3.Connection, ladder: curriculum.Ladder, skill_id: s
     return step, target
 
 
+# ---------- projects ----------
+
+PLAN_HELP = "skeleton"  # levels 1-5: a skeleton with comment lines and empty functions
+NAMES_HELP = "names"  # levels 6-9: the functions to write, by name
+NO_HELP = "none"  # level 10 on: only what the milestone must do
+
+
+def project_help(level_number: int) -> str:
+    """Help fades as he climbs: how much a milestone exercise gives him."""
+    return PLAN_HELP if level_number <= 5 else NAMES_HELP if level_number <= 9 else NO_HELP
+
+
+def project_marks(conn: sqlite3.Connection) -> set[str]:
+    """Levels whose project the parent marked as not needed."""
+    return {level_id for (level_id,) in conn.execute("SELECT level_id FROM project_marks")}
+
+
+def mark_project(conn: sqlite3.Connection, ladder: curriculum.Ladder, level_id: str,
+                 skip: bool) -> None:
+    """Mark a level's project as not needed (skip=True), or needed again."""
+    level = ladder.level(level_id)
+    if level is None or not curriculum.milestones(level.capstone):
+        raise KeyError(level_id)
+    with conn:
+        if skip:
+            conn.execute("INSERT OR IGNORE INTO project_marks (level_id) VALUES (?)", (level_id,))
+        else:
+            conn.execute("DELETE FROM project_marks WHERE level_id = ?", (level_id,))
+
+
+def project_progress(conn: sqlite3.Connection, ladder: curriculum.Ladder) -> dict[str, int]:
+    """Milestones finished per level: the highest milestone done, or all of them
+    when the parent marked the project as not needed."""
+    progress = dict(conn.execute(
+        "SELECT project_level, MAX(milestone) FROM exercises "
+        "WHERE status = 'done' AND project_level IS NOT NULL GROUP BY project_level"
+    ).fetchall())
+    for level_id in project_marks(conn):
+        level = ladder.level(level_id)
+        if level is not None:
+            progress[level_id] = len(curriculum.milestones(level.capstone))
+    return progress
+
+
+def _final_code(conn: sqlite3.Connection, level_id: str) -> str:
+    """His last version of a level's project: the last code sent for its latest
+    finished milestone, or ""."""
+    row = conn.execute(
+        "SELECT s.code FROM submissions s JOIN exercises e ON e.id = s.exercise_id "
+        "WHERE e.project_level = ? AND e.status = 'done' "
+        "ORDER BY e.milestone DESC, e.id DESC, s.round DESC, s.id DESC LIMIT 1",
+        (level_id,),
+    ).fetchone()
+    return row[0] if row else ""
+
+
+def previous_version(conn: sqlite3.Connection, ladder: curriculum.Ladder, level_id: str) -> str:
+    """The program a milestone starts from: his version from the last milestone of
+    this project; for the first milestone of a new version ("My game, version 2"),
+    the final version of the previous level's project. "" when there is none."""
+    code = _final_code(conn, level_id)
+    if code:
+        return code
+    level = ladder.level(level_id)
+    earlier = [lv for lv in ladder.levels[:ladder.levels.index(level)] if lv.capstone]
+    if earlier and curriculum.continues(earlier[-1], level):
+        return _final_code(conn, earlier[-1].id)
+    return ""
+
+
+@dataclass(frozen=True)
+class ProjectCard:
+    """A finished project, for the parent's portfolio."""
+
+    level: curriculum.Level
+    name: str
+    code: str  # his final version
+
+    @property
+    def lines(self) -> int:
+        return sum(1 for line in self.code.splitlines() if line.strip())
+
+
+def portfolio(conn: sqlite3.Connection, ladder: curriculum.Ladder) -> list[ProjectCard]:
+    """His finished projects, in ladder order (projects marked not needed have no code)."""
+    progress = project_progress(conn, ladder)
+    skipped = project_marks(conn)
+    return [ProjectCard(lv, curriculum.project_name(lv.capstone), _final_code(conn, lv.id))
+            for lv in ladder.levels
+            if lv.id not in skipped and curriculum.milestones(lv.capstone)
+            and progress.get(lv.id, 0) >= len(curriculum.milestones(lv.capstone))]
+
+
+def project_target(conn: sqlite3.Connection, ladder: curriculum.Ladder,
+                   states: dict[str, curriculum.SkillState], step: curriculum.Step) -> Target:
+    level = ladder.level(step.project_level)
+    number = ladder.levels.index(level) + 1
+    steps = curriculum.milestones(level.capstone)
+    milestone = Milestone(
+        project=curriculum.project_intro(level.capstone), number=step.milestone,
+        count=len(steps), text=steps[step.milestone - 1],
+        previous_code=previous_version(conn, ladder, level.id), help=project_help(number))
+    return Target(
+        level_title=f"{level.id} {level.title}",
+        skill_title=f"Project: {curriculum.project_name(level.capstone)}", can_do="",
+        keywords=tuple(k for s in level.skills for k in s.keywords), kind="make", review=False,
+        level_text=curriculum.level_text(ladder, states), theme=ladder.theme,
+        max_lines=level.max_lines,
+        functions=curriculum.functions_allowed(ladder, states, level.skills[-1].id),
+        milestone=milestone,
+    )
+
+
 # ---------- parent actions ----------
 
 
 def create_exercise(conn: sqlite3.Connection, title: str, body: str, source: str = "pasted", *,
                     skill_id: str | None = None, kind: str = "make", is_review: bool = False,
-                    note: str = "", code: str = "", answer: str = "") -> int:
+                    note: str = "", code: str = "", answer: str = "",
+                    project_level: str | None = None, milestone: int = 0) -> int:
     with conn:
         return _insert_exercise(conn, title, body, source, skill_id, kind, is_review, note,
-                                code, answer)
+                                code, answer, None, project_level, milestone)
 
 
 def _insert_exercise(conn: sqlite3.Connection, title: str, body: str, source: str,
                      skill_id: str | None, kind: str, is_review: bool, note: str, code: str,
-                     answer: str, trace: dict | None = None) -> int:
+                     answer: str, trace: dict | None = None, project_level: str | None = None,
+                     milestone: int = 0) -> int:
     """Call inside a transaction."""
     return conn.execute(
         # The local date: kid_today compares with the family's day, not UTC's.
         "INSERT INTO exercises (title, body_md, source, assigned_on, skill_id, kind, is_review, "
-        "note, task_json) VALUES (?, ?, ?, date('now', 'localtime'), ?, ?, ?, ?, ?)",
+        "note, task_json, project_level, milestone) "
+        "VALUES (?, ?, ?, date('now', 'localtime'), ?, ?, ?, ?, ?, ?, ?)",
         (title.strip(), body.strip(), source, skill_id or None, kind, int(is_review),
-         note.strip(), _task_json(code, answer, trace)),
+         note.strip(), _task_json(code, answer, trace), project_level or None,
+         milestone or None),
     ).lastrowid
 
 
@@ -499,7 +630,8 @@ async def run_review(
 # ---------- AI suggestions for new exercises ----------
 
 
-_DRAFT_COLUMNS = "id, title, body_md, note, skill_id, kind, is_review, task_json"
+_DRAFT_COLUMNS = ("id, title, body_md, note, skill_id, kind, is_review, task_json, project_level, "
+                  "milestone")
 
 
 def open_drafts(conn: sqlite3.Connection) -> list[Draft]:
@@ -562,12 +694,16 @@ async def suggest_exercises(conn: sqlite3.Connection, ladder: curriculum.Ladder,
             "UPDATE llm_calls SET model = ?, input_tokens = ?, output_tokens = ? WHERE id = ?",
             (generated.model, generated.input_tokens, generated.output_tokens, call_id),
         )
+        # A milestone starts from his program so far, if the AI left the code empty.
+        start = target.milestone.previous_code if target.milestone else ""
         ids = [
             conn.execute(
                 "INSERT INTO exercise_drafts (title, body_md, note, model, skill_id, kind, "
-                "is_review, task_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "is_review, task_json, project_level, milestone) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (d.title.strip(), d.body.strip(), d.note.strip(), generated.model, step.skill_id,
-                 step.kind, int(step.review), _task_json(d.code, d.answer, d.trace)),
+                 step.kind, int(step.review), _task_json(d.code or start, d.answer, d.trace),
+                 step.project_level, step.milestone or None),
             ).lastrowid
             for d in (generated.first, generated.second)
         ]
@@ -584,7 +720,8 @@ def add_draft(conn: sqlite3.Connection, draft_id: int, title: str | None = None,
         exercise_id = _insert_exercise(
             conn, title or draft.title, body or draft.body_md, "ai", draft.skill_id, draft.kind,
             draft.is_review, draft.note, draft.code if code is None else code,
-            draft.answer if answer is None else answer, draft.trace if keep_trace else None)
+            draft.answer if answer is None else answer, draft.trace if keep_trace else None,
+            draft.project_level, draft.milestone)
         conn.execute("UPDATE exercise_drafts SET status = 'added', exercise_id = ? WHERE id = ?",
                      (exercise_id, draft_id))
     return exercise_id
@@ -905,9 +1042,11 @@ def _exercise(row: sqlite3.Row) -> Exercise:
         row["assigned_on"], row["skill_id"], row["kind"], bool(row["is_review"]), row["note"],
         *_task(row), None if row["on_own"] is None else bool(row["on_own"]), row["done_at"],
         json.loads(row["kid_answer"]) if row["kid_answer"] else None, _trace(row),
+        row["project_level"], row["milestone"] or 0,
     )
 
 
 def _draft(row: sqlite3.Row) -> Draft:
     return Draft(row["id"], row["title"], row["body_md"], row["note"], row["skill_id"],
-                 row["kind"], bool(row["is_review"]), *_task(row), _trace(row))
+                 row["kind"], bool(row["is_review"]), *_task(row), _trace(row),
+                 row["project_level"], row["milestone"] or 0)

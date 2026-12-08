@@ -150,6 +150,8 @@ def _check_curriculum() -> int:
         return 1
     for level in ladder.levels:
         print(f"{level.id} {level.title}: {', '.join(s.title for s in level.skills)}")
+        for n, text in enumerate(curriculum.milestones(level.capstone), 1):
+            print(f"    Project milestone {n}: {text}")
     print(f"OK: {len(ladder.levels)} levels, {len(ladder.skills)} skills"
           f"{f', theme {ladder.theme!r}' if ladder.theme else ', no theme'}.")
     return 0

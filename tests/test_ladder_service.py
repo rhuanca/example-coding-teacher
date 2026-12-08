@@ -4,7 +4,7 @@ marks and overrides, drafts that carry their skill and program, praise-only mess
 import asyncio
 import unittest
 
-from coding_teacher import service
+from coding_teacher import curriculum, service
 from coding_teacher.core import Status
 from tests.support import (
     LADDER,
@@ -74,7 +74,10 @@ class PlanTargetTest(LadderServiceTestCase):
 
     def test_whole_ladder_done(self):
         service.mark_skills(self.conn, LADDER, [s.id for s in LADDER.skills], "known")
-        with self.assertRaisesRegex(ValueError, "Every skill"):
+        for level in LADDER.levels:
+            if curriculum.milestones(level.capstone):
+                service.mark_project(self.conn, LADDER, level.id, skip=True)
+        with self.assertRaisesRegex(ValueError, "Every skill and project"):
             service.plan_target(self.conn, LADDER)
 
 

@@ -311,7 +311,7 @@ class ParentBot:
 
     def _label(self, item) -> str:
         return curriculum.step_label(self.runner.ladder, item.skill_id, item.kind,
-                                     item.is_review)
+                                     item.is_review, item.project_level, item.milestone)
 
     async def send_review(self, exercise: service.Exercise, with_code: bool) -> None:
         review = service.latest_review(self.conn, exercise.id)

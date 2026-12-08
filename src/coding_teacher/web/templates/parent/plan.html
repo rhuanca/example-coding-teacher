@@ -27,6 +27,24 @@
     <span class="small">{{ ns.done }} of {{ level.skills|length }} skills done</span>
   </summary>
   {% if level.capstone %}<p class="small">Project: {{ level.capstone }}</p>{% endif %}
+  {% set steps = milestones(level.capstone) %}
+  {% if steps %}
+  <div class="project" id="project-{{ level.id }}">
+    <h3>Project{% if level.id in skipped_projects %} — not needed{% endif %}</h3>
+    {% if level.id not in skipped_projects %}
+    {% set finished = projects.get(level.id, 0) %}
+    <ul class="plain">
+    {% for text in steps %}
+      <li>{% if loop.index <= finished %}[done]{% elif loop.index == finished + 1 %}[now]{% else %}[next]{% endif %} Milestone {{ loop.index }}: {{ text }}</li>
+    {% endfor %}
+    </ul>
+    <p class="small">The milestones come after the skills of this level, one at a time, each carrying on his program.</p>
+    {{ mark_button("project:" ~ level.id, "known", "Mark the project not needed") }}
+    {% else %}
+    {{ mark_button("project:" ~ level.id, "none", "The project is needed again") }}
+    {% endif %}
+  </div>
+  {% endif %}
   <ul class="plain skills">
   {% for skill in level.skills %}
     {% set state = states[skill.id] %}

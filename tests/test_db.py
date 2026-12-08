@@ -20,7 +20,7 @@ class InitDbTest(unittest.TestCase):
         }
         self.assertEqual(
             names, {"users", "exercises", "submissions", "reviews", "feedback", "llm_calls",
-                    "exercise_drafts", "skill_marks"}
+                    "exercise_drafts", "skill_marks", "project_marks"}
         )
 
     def test_upgrades_a_version_1_database_and_keeps_its_data(self):

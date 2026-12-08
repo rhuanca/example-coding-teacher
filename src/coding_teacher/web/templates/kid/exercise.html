@@ -43,6 +43,20 @@
 </section>
 {% endif %}
 
+{% if project %}
+<section class="card path-step">
+  <p class="where">{{ project.title }} · Project: {{ project_name }} · Milestone {{ exercise.milestone }} of {{ milestones|length }}</p>
+  <ol class="step-boxes" aria-label="Milestones of the project">
+    {% for text in milestones %}
+    <li class="{% if loop.index == exercise.milestone %}now{% elif loop.index < exercise.milestone %}done{% endif %}">
+      Milestone {{ loop.index }}{% if loop.index == exercise.milestone %} (now){% elif loop.index < exercise.milestone %} (done){% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  <p>A project takes several days. Today you do milestone {{ exercise.milestone }}: {{ milestones[exercise.milestone - 1] }}</p>
+</section>
+{% endif %}
+
 {% if exercise.status == Status.DONE %}
   <p class="card status">This exercise is finished. Well done.</p>
 {% endif %}
@@ -58,7 +72,8 @@
   {%- endfor %}
   </div>
   {% if exercise.code and exercise.kind != "parsons" %}
-  <h3>The program</h3>
+  <h3>{% if project %}Your program so far{% else %}The program{% endif %}</h3>
+  {% if project %}<p class="small">It is also in the box below. Copy it into your file and add the new part.</p>{% endif %}
   {{ numbered(exercise.code) }}
   {% endif %}
   {% if exercise.kind == "fix" and exercise.trace %}

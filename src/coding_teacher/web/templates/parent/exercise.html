@@ -16,7 +16,7 @@
 
 {% block content %}
 <p class="small">{% if exercise.answered and exercise.status == Status.ASSIGNED %}Waiting for the kid's answer{% else %}{{ labels[exercise.status] }}{% endif %}{% if exercise.round and exercise.round <= MAX_ROUNDS %} · round {{ exercise.round }} of {{ MAX_ROUNDS }}{% endif %}</p>
-{% if exercise.skill_id %}<p class="small">{{ exercise|step_label }}</p>{% endif %}
+{% if exercise.skill_id or exercise.project_level %}<p class="small">{{ exercise|step_label }}</p>{% endif %}
 
 <details class="card">
   <summary>Task</summary>

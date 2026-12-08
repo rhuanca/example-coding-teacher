@@ -53,7 +53,8 @@
   <form method="post" action="/parent/drafts/{{ d.id }}/add" class="draft">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <h3>Suggestion {{ loop.index }} of {{ drafts|length }}</h3>
-    {% if d.skill_id %}<p class="small">{{ d|step_label }}</p>{% endif %}
+    {% if d.skill_id or d.project_level %}<p class="small">{{ d|step_label }}</p>{% endif %}
+    {% if d.project_level %}<p class="small">A project milestone: the two suggestions are the same milestone, the second with more help. Add one.</p>{% endif %}
     <p class="small task">Why (only you see this): {{ d.note }}</p>
     <label for="draft-title-{{ d.id }}">Title</label>
     <input id="draft-title-{{ d.id }}" name="title" value="{{ d.title }}" required>
@@ -82,7 +83,7 @@
   {% else %}
   <p>No suggestions waiting.</p>
   {% endfor %}
-  {% if drafts|length > 1 %}
+  {% if drafts|length > 1 and not drafts|selectattr("project_level")|list %}
   <form method="post" action="/parent/drafts/add-all">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <button type="submit" data-sending="Adding…">Add all {{ drafts|length }} as they are</button>

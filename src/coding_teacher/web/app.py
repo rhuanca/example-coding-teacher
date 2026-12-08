@@ -86,6 +86,7 @@ CATEGORY_LABELS = {
 }
 
 MARKS = {"known": "known", "skip_to_make": "skip_to_make", "none": None}
+PROJECT_PREFIX = "project:"  # a plan mark for a level's project: "project:L2"
 
 
 def create_app(
@@ -114,7 +115,7 @@ def create_app(
                                  category_labels=CATEGORY_LABELS,
                                  waiting_text=config.kid_waiting_text)
     templates.env.filters["step_label"] = lambda item: curriculum.step_label(
-        ladder, item.skill_id, item.kind, item.is_review)
+        ladder, item.skill_id, item.kind, item.is_review, item.project_level, item.milestone)
     templates.env.filters["when"] = when
     throttle = LoginThrottle()
 
@@ -217,6 +218,8 @@ def create_app(
             step, _ = service.plan_target(conn, ladder)
         except ValueError:
             return None
+        if step.skill_id is None:  # a project milestone: no new words
+            return None
         states = service.skill_states(conn, ladder)
         if states[step.skill_id].status is curriculum.Status.NOT_STARTED:
             return ladder.skill(step.skill_id)
@@ -232,15 +235,22 @@ def create_app(
     @app.get("/kid/path")
     async def kid_path(request: Request, _: int = kid_only):
         states = service.skill_states(conn, ladder)
-        current = curriculum.current_level(ladder, states)
+        projects = service.project_progress(conn, ladder)
+        current = curriculum.current_level(ladder, states, projects)
         done = (curriculum.Status.KNOWN, curriculum.Status.CAN_DO)
         can_do = [s for s in ladder.skills if states[s.id].status in done]
         project_level = next((lv for lv in ladder.levels[ladder.levels.index(current):]
                               if lv.capstone), None) if current else None
+        started = project_level is current and all(
+            states[s.id].status in done for s in current.skills) if current else False
         return render(request, "kid/path.html", states=states, current=current, can_do=can_do,
                       project_level=project_level, done_statuses=done,
                       project_name=curriculum.project_name(project_level.capstone)
-                      if project_level else "")
+                      if project_level else "",
+                      milestones=curriculum.milestones(project_level.capstone)
+                      if project_level else [],
+                      milestones_done=projects.get(project_level.id, 0) if project_level else 0,
+                      project_started=started)
 
     @app.post("/kid/exercise/{exercise_id}/not-today", dependencies=kid_post)
     async def kid_not_today(request: Request, exercise_id: int):
@@ -320,12 +330,16 @@ def create_app(
         submissions = service.submissions_for(conn, exercise.id)
         skill = ladder.skill(exercise.skill_id) if exercise.skill_id else None
         states = service.skill_states(conn, ladder) if skill else {}
+        project = ladder.level(exercise.project_level) if exercise.project_level else None
         return render(
             request,
             "kid/exercise.html",
             status_code=status_code,
             exercise=exercise,
             skill=skill,
+            project=project,
+            project_name=curriculum.project_name(project.capstone) if project else "",
+            milestones=curriculum.milestones(project.capstone) if project else [],
             level=ladder.level(skill.level_id) if skill else None,
             steps_done=states[skill.id].steps_done if skill else frozenset(),
             comparison=service.prediction_result(exercise) if exercise.kind == "predict" else None,
@@ -390,7 +404,8 @@ def create_app(
             step, _ = service.plan_target(conn, ladder)
         except ValueError as e:
             return str(e)
-        return curriculum.step_label(ladder, step.skill_id, step.kind, step.review)
+        return curriculum.step_label(ladder, step.skill_id, step.kind, step.review,
+                                     step.project_level, step.milestone)
 
     @app.post("/parent/drafts", dependencies=[parent_only])
     async def parent_suggest(request: Request, form: FormData = form_dep):
@@ -543,14 +558,27 @@ def create_app(
     async def parent_plan(request: Request, _: int = parent_only):
         states = service.skill_states(conn, ladder)
         known, skip = service.skill_marks(conn)
-        current = curriculum.current_level(ladder, states)
+        projects = service.project_progress(conn, ladder)
+        current = curriculum.current_level(ladder, states, projects)
         return render(request, "parent/plan.html", states=states, known=known, skip=skip,
-                      current=current, next_step=next_step_text())
+                      current=current, next_step=next_step_text(), projects=projects,
+                      skipped_projects=service.project_marks(conn),
+                      milestones=curriculum.milestones)
 
     @app.post("/parent/plan/mark", dependencies=[parent_only])
     async def parent_mark(request: Request, form: FormData = form_dep):
         given = str(form.get("id", ""))
         mark = str(form.get("mark", ""))
+        if given.startswith(PROJECT_PREFIX):
+            level_id = given.removeprefix(PROJECT_PREFIX)
+            try:
+                service.mark_project(conn, ladder, level_id, skip=mark == "known")
+            except KeyError:
+                return redirect("/parent/plan", request, "Choose a project on the plan.",
+                                "problem")
+            text = "not needed" if mark == "known" else "needed again"
+            return redirect(f"/parent/plan#{level_id}", request,
+                            f"The project of {level_id} is marked {text}.")
         level = ladder.level(given)
         skill_ids = [s.id for s in level.skills] if level else [given]
         if mark not in MARKS or (level is None and ladder.skill(given) is None):
@@ -569,7 +597,8 @@ def create_app(
 
     @app.get("/parent/progress")
     async def parent_progress(request: Request, _: int = parent_only):
-        return render(request, "parent/progress.html", progress=service.progress(conn, ladder))
+        return render(request, "parent/progress.html", progress=service.progress(conn, ladder),
+                      portfolio=service.portfolio(conn, ladder))
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

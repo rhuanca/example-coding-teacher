@@ -124,6 +124,24 @@ When a Make-it exercise or a review finishes, you answer "Did he solve it on
 his own?" (pre-filled; also asked in Telegram). Two Make-its on his own, on
 different days, make a skill "can do".
 
+## Level projects
+
+After the skills of a level come its project (the `capstone` in
+`curriculum.toml`), one milestone at a time; the next level starts when the
+project is finished. `teacher check-curriculum` lists the milestones.
+
+- A milestone is a Make-it exercise. "Suggest" gives the same milestone twice:
+  the second with more help. Add one ("Add all" is hidden).
+- Help fades as he climbs: L2–L5 get a skeleton (comment lines, empty
+  functions), L6–L9 the names of the functions, L10 only the goal. Milestone 1
+  starts with writing his plan as comment lines.
+- Each milestone starts from his last version, shown as "Your program so far"
+  and already in his code box. "My game, version 2" starts from version 1.
+- Milestones do not ask "solved on his own?".
+- The Plan page shows each project's milestones (done, now, next) and can mark
+  a project not needed. My path shows it as a checklist; Progress keeps his
+  finished programs under "His programs".
+
 ## Telegram (optional)
 
 The bot sends the parent each review when it is ready (the kid's code as a

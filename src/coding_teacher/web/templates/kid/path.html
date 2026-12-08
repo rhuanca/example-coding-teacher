@@ -19,9 +19,20 @@
 </section>
 {% if project_level %}
 <section class="card">
-  <h2>Your next project</h2>
+  <h2>{% if project_started %}Your project{% else %}Your next project{% endif %}</h2>
   <p>{{ project_name }}</p>
-  <p class="small">You make it in small parts, over several days.</p>
+  <p class="small">A project takes several days. You make it one milestone at a time.</p>
+  <ul class="plain path">
+  {% for text in milestones %}
+    {% if loop.index <= milestones_done %}
+    <li>[done] Milestone {{ loop.index }}: {{ text }}</li>
+    {% elif loop.index == milestones_done + 1 and project_started %}
+    <li>[now] Milestone {{ loop.index }}: {{ text }}</li>
+    {% else %}
+    <li>[next] Milestone {{ loop.index }}</li>
+    {% endif %}
+  {% endfor %}
+  </ul>
 </section>
 {% endif %}
 {% else %}
