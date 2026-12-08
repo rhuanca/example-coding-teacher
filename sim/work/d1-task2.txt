@@ -1,0 +1,6 @@
+Read the program, write what it prints, then run it on the computer and compare.
+1. Read the program in the code box.
+2. Write on paper the two lines that the program will print.
+3. Run the program on the computer.
+4. Compare your lines with the output.
+Help: An f-string is text that starts with f before the first quote. A name inside { } is replaced by the value of that variable.

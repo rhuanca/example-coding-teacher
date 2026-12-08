@@ -1,0 +1,1 @@
+Your ticket program now knows the days. The weekend, Wednesday and the other days all give the right price, and you moved your old code under else with the right spaces. You also told me Python said "expected ':'" and you added the colon yourself. That is real debugging. You do not need to change anything. This milestone is finished.

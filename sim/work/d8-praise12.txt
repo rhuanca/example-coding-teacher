@@ -1,0 +1,1 @@
+Lines 33 to 36 are exactly right. The second if is inside the first if with the right spaces, so only children are asked about a front seat, and all six checks give the right price. Your ticket calculator is finished. You built it yourself, step by step: the age, the days, the members, and now the front seat. You do not need to change anything. Well done.

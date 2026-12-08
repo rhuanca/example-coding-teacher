@@ -9,3 +9,12 @@ __pycache__/
 
 # private runbooks: real hostnames, team domain, AUD tag
 *.local.md
+
+# test run (sim/): local database, session cookies, server log, screenshots
+sim/sim.db*
+sim/state-*.json
+sim/server.log
+sim/server.pid
+sim/screenshots/
+# this folder's Claude Code settings (the command-log hook)
+.claude/settings.local.json

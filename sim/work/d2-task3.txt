@@ -1,0 +1,10 @@
+Change one value in a program that prints a sentence about a train.
+1. Copy this program into your code box.
+    name = "Blue Line"
+    cars = 6
+    print(f"The {name} train has {cars} cars.")
+2. Change the value of cars from 6 to 8.
+3. Run the program.
+After the change, the program prints this line:
+    The Blue Line train has 8 cars.
+4. Send your changed program.

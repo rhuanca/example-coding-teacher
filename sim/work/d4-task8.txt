@@ -1,0 +1,9 @@
+Write a program that makes three variables and prints one sentence with an f-string.
+1. Make a variable named destination and give it the text "Paris".
+2. Make a variable named hour and give it the number 9.
+3. Make a variable named seats and give it the number 120.
+4. Write one print line with an f-string. It must print exactly the sentence shown at the bottom, with destination, hour and seats in { }.
+    Help: An f-string starts with f before the first quote, like f"Hello {name}". Python puts the value of each variable in { } there.
+5. Run the program and check that the sentence is exactly the same as the one below.
+When it works, the program prints:
+    The train to Paris leaves at 9 and has 120 seats.

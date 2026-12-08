@@ -1,0 +1,20 @@
+Change your ticket program so that it keeps the price in a variable, takes 2 euros off for members and for people aged 65 or more, and prints the price with an f-string.
+Your code box has your program from last time. Dad tidied the comments into Step 1 to Step 6. Your code is the same.
+Step 1 and Step 2: already done.
+Step 3: write this line under the comment:
+    member = input("Member? ")
+    The person types yes or no.
+Step 4: change each of the six print lines to price = the number. Keep the same spaces at the start of the line. For example:
+    print("Child ticket: 7 euros")
+    becomes
+    price = 7
+Step 5: write an if that checks if member is "yes" or age is 65 or more. Write the if with no spaces at the start. Inside the if, write price = price - 2.
+    Help: or means the if is True when at least one of the two checks is True. age >= 65 means age is 65 or more. price = price - 2 takes 2 away and saves the new number in price.
+Step 6: write this line with no spaces at the start:
+    print(f"Ticket: {price} euros")
+Then run the program four times and check each run:
+    Age 8, Day Saturday, Member no → Ticket: 7 euros
+    Age 30, Day Monday, Member yes → Ticket: 8 euros
+    Age 70, Day Wednesday, Member no → Ticket: 7 euros
+    Age 30, Day Monday, Member no → Ticket: 10 euros
+When all four are right, send your program.

@@ -1,0 +1,1 @@
+You wrote this whole program yourself. Line 3 puts {train_name} and {platform} in one f-string, and it prints the exact sentence, with the full stop. That is exactly right. You do not need to change anything. This exercise is finished.

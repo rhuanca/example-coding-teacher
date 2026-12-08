@@ -1,0 +1,5 @@
+# Step 1: ask the age
+
+# Step 2: if the age is less than 12, print the child price
+
+# Step 3: else print the adult price

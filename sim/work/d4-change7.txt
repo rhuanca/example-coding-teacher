@@ -1,0 +1,1 @@
+One small thing: the sentence in the exercise ends with a full stop. On line 4, add a full stop after the word seats, before the closing quote. Run the program again, check the sentence is the same as the one in the exercise, then send it.

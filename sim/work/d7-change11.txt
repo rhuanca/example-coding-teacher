@@ -1,0 +1,1 @@
+One number changed. My four checks did not test a child on Wednesday, so they missed it. That was my mistake, not yours. Run your program with Age 8, Day Wednesday, Member no. Your program from last time printed "Child ticket: 4 euros" for this person. Look at line 18 and change the number so this run prints Ticket: 4 euros. Then run all five checks again and send your program.

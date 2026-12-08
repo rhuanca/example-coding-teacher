@@ -1,0 +1,1 @@
+Your ticket program works. Age 8 gets the child price, and age 30 and age 12 get the adult price, because line 5 uses age < 12. You do not need to change anything. This milestone is finished.

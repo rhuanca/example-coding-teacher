@@ -1,0 +1,1 @@
+Your program now keeps the price in a variable, takes 2 euros off with or on line 28, and prints the price with an f-string on line 32. All four of my checks give the right answer.

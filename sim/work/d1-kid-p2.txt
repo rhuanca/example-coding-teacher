@@ -1,0 +1,2 @@
+Platform 4 has 6 cars.
+Please stand back.

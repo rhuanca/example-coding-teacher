@@ -1,0 +1,1 @@
+You wrote all four lines yourself, and the f-string on line 4 is right: it prints Paris, 9 and 120 in the sentence.

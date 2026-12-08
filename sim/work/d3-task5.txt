@@ -1,0 +1,9 @@
+Write a program that prints one sentence about a train by using an f-string.
+1. Make a variable named train_name and give it the text "Express".
+2. Make a variable named platform and give it the number 4.
+3. Write one print line with an f-string. It must print exactly the sentence shown at the bottom, with the train name and the platform in { }.
+    Help: In an f-string, write a variable name inside curly brackets, like {train_name}, and Python puts the value there.
+4. Run the program.
+
+When it works, the program prints:
+    The Express leaves from platform 4.

@@ -1,0 +1,10 @@
+Add one value to the f-string in a program about a train.
+1. Copy this program into your code box.
+    place = "Oslo"
+    platform = 4
+    print(f"The train to {place} leaves.")
+2. In the print line, add the words from platform and the value of platform in { }. Put them after the word leaves and before the full stop.
+3. Run the program.
+After the change, the program prints this line:
+    The train to Oslo leaves from platform 4.
+4. Send your changed program.

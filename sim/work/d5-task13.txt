@@ -1,0 +1,17 @@
+Change your ticket program so that the price also depends on the day of the week.
+Prices:
+    Saturday and Sunday: child 7 euros, adult 12 euros.
+    Wednesday: child 4 euros, adult 9 euros.
+    All other days: child 5 euros, adult 10 euros, as before.
+Your code box has your program and five Step comments. Write your code under each one.
+1. Step 1 is already done: it asks the age.
+2. Under Step 2: make a variable day that reads text with input("Day: ").
+3. Under Step 3: write an if that checks if day is "Saturday" or day is "Sunday". Inside it, write an if for the age: if age is less than 12, print exactly Child ticket: 7 euros. Else print exactly Adult ticket: 12 euros.
+    Help: or means that at least one of the two checks must be True. Write day == two times, like this: day == "Saturday" or day == "Sunday"
+4. Under Step 4: write an elif that checks if day is "Wednesday". Inside it, write an if for the age: if age is less than 12, print exactly Child ticket: 4 euros. Else print exactly Adult ticket: 9 euros.
+5. Under Step 5: write else: and move your old code inside it. Put 4 more spaces at the start of each old line.
+6. Run the program three times. Type the day with a capital first letter, like Saturday. Check each run:
+    Age: 8, Day: Saturday → Child ticket: 7 euros
+    Age: 30, Day: Wednesday → Adult ticket: 9 euros
+    Age: 30, Day: Monday → Adult ticket: 10 euros
+7. Send your program.

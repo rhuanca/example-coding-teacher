@@ -1,0 +1,1 @@
+You fixed your first bug! You saw that city is Oslo, and you changed the first {platform} to {city} on line 3. Now it prints "The train goes to Oslo on platform 4." You also removed the print(city) line. You do not need to change anything. This exercise is finished.

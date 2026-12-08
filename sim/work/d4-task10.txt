@@ -1,0 +1,12 @@
+This program should print one sentence about where a train goes, but it prints the number 4 in the wrong place.
+1. Copy the program from the code box to your computer.
+2. Run the program and read what it prints.
+    The train goes to 4 on platform 4.
+3. Compare it with the sentence it should print.
+    The train goes to Oslo on platform 4.
+4. Add this line before the last line, to see the value of the variable city:
+    print(city)
+5. Run the program. Look at the value of city, then look at the names inside { } in the last line.
+6. Change one thing in the last line so it prints the sentence it should print.
+7. Remove the line print(city) that you added.
+8. Run the program again. Then put your fixed program in the code box and send it.

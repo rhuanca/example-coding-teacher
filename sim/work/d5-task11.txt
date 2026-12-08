@@ -1,0 +1,21 @@
+Write a program that asks for an age and prints the child price or the adult price.
+Prices: a child ticket costs 5 euros. An adult ticket costs 10 euros. A child is under 12 years old. Age 12 and older is an adult.
+Your code box has three comment lines: Step 1, Step 2 and Step 3. Write your code under each one.
+1. Under Step 1: make a variable age that holds the number the user types.
+    Help: int(input("Age: ")) asks a question and turns the answer into a number.
+2. Under Step 2: write an if that checks if age is less than 12. Inside the if, print exactly this:
+    Child ticket: 5 euros
+3. Under Step 3: write an else for all other ages. Inside the else, print exactly this:
+    Adult ticket: 10 euros
+4. Run the program three times: with age 8, with age 30, and with age 12.
+When it works, the program prints:
+Run with age 8:
+    Age: 8
+    Child ticket: 5 euros
+Run with age 30:
+    Age: 30
+    Adult ticket: 10 euros
+Run with age 12:
+    Age: 12
+    Adult ticket: 10 euros
+5. Send your program.

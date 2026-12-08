@@ -1,0 +1,12 @@
+Write a program that prints two lines about a train by using f-strings.
+1. Make a variable named cars and give it the number 6.
+2. Make a variable named colour and give it the text "red".
+3. Make a variable named destination and give it the text "Oslo".
+4. Write one print line with an f-string. It must print exactly the first line shown at the bottom, with cars and colour in { }.
+    Help: In an f-string, write a variable name inside curly brackets, like {cars}, and Python puts the value there.
+5. Write a second print line with an f-string. It must print exactly the second line shown at the bottom, with destination in { }.
+6. Run the program.
+
+When it works, the program prints:
+    The train has 6 red cars.
+    It goes to Oslo.

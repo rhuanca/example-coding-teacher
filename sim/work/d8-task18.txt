@@ -1,0 +1,17 @@
+Add a question about a seat at the front, only for children. A front seat adds 1 euro to the price.
+Your code box has your program from last time. Step 1 to Step 5 and Step 7 are already done. You only write under Step 6.
+Step 6: write your new lines under this comment, before Step 7.
+    a. Write an if that checks if age is less than 12.
+        Help: The line ends with a colon, and the lines inside the if start with 4 spaces.
+    b. Inside the if, make a variable named front. Read it with input("Front seat? ").
+    c. Inside the first if, write a second if that checks if front is equal to "yes".
+        Help: The second if starts with 4 spaces. The lines inside it start with 8 spaces.
+    d. Inside the second if, write price = price + 1.
+Then run the program six times and check each run:
+    Age 8, Saturday, Member no, Front seat no → Ticket: 7 euros
+    Age 8, Saturday, Member no, Front seat yes → Ticket: 8 euros
+    Age 8, Wednesday, Member yes, Front seat yes → Ticket: 3 euros
+    Age 8, Monday, Member no, Front seat no → Ticket: 5 euros
+    Age 30, Monday, Member no → it does not ask about a front seat → Ticket: 10 euros
+    Age 70, Wednesday, Member no → it does not ask about a front seat → Ticket: 7 euros
+When all six are right, send your program.

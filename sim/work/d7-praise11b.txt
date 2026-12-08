@@ -1,0 +1,1 @@
+Line 18 now says price = 4, and all five checks give the right price. You found the number with a test, like real programmers do. You do not need to change anything. This milestone is finished.

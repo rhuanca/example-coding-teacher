@@ -1,0 +1,1 @@
+You put {platform} in the f-string, and the program prints "The train to Oslo leaves from platform 4." That is exactly right. You do not need to change anything. This exercise is finished.
