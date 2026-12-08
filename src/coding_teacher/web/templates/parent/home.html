@@ -3,6 +3,8 @@
 {% block title %}{% if needs_you or ask_on_own %}({{ needs_you|length + ask_on_own|length }}) {% endif %}Exercises{% endblock %}
 {% block heading %}Exercises{% endblock %}
 
+{% from "_macros.html" import trace_table %}
+
 {% macro skill_options(blank) -%}
   <option value="">{{ blank }}</option>
   {% for level in ladder.levels %}
@@ -66,6 +68,11 @@
     <label for="draft-answer-{{ d.id }}">{% if d.kind == "fix" %}The bug (only you see this){% else %}What it prints (only you see this){% endif %}</label>
     <textarea id="draft-answer-{{ d.id }}" name="answer" class="code" spellcheck="false"
       rows="{{ lines(d.answer) }}">{{ d.answer }}</textarea>
+    {% endif %}
+    {% if d.trace %}
+    {{ trace_table(d.trace, "Value table (the kid sees it " ~ ("after answering" if d.kind == "predict" else "as help") ~ ")") }}
+    <input type="hidden" name="trace_shown" value="1">
+    <label class="check"><input type="checkbox" name="keep_trace" value="1" checked> Keep the value table</label>
     {% endif %}
     <p class="small">Check the program and the expected output before you add it. The AI can get them wrong.</p>
     <button type="submit" class="primary" data-sending="Adding…">Add for the kid</button>

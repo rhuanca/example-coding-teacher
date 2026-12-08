@@ -130,3 +130,15 @@ table.compare tr.first-difference td { background: #eef6f8; }
 table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 select { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
 .coming { border-left: 4px solid var(--accent); }
+
+/* Pictures (visuals.py): one accent colour plus text labels, no animation */
+.aid { margin: 0.5rem 0 0; }
+.aid-label { font-weight: 600; margin: 0.5rem 0 0.25rem; }
+pre.code .hl { background: #eef6f8; display: inline-block; width: 100%; }
+pre.code .look { color: var(--accent); font-weight: 600; }
+table.trace, table.grid { width: auto; margin: 0.5rem 0; }
+table.trace caption, table.grid caption { text-align: left; font-weight: 600; padding-bottom: 0.25rem; }
+table.trace th, table.trace td, table.grid td { border: 1px solid var(--field); padding: 0.2rem 0.6rem; text-align: left; }
+table.grid td { text-align: center; min-width: 2rem; }
+label.check { font-weight: normal; }
+label.check input { width: auto; margin-right: 0.5rem; }

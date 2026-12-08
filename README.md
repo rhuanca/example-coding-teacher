@@ -80,6 +80,14 @@ You can edit or drop each part before sending.
 - **Not today** moves an exercise to tomorrow; **Only one today** keeps one.
   You get a quiet Telegram message.
 - **Coming next** on Today shows the next new skill with an example.
+- **Pictures**: a change can come with one picture, drawn from data and never
+  by running code: his lines marked ("← look here"), a before/after (only for
+  names and layout, never the fix of logic), a value table, or a grid. You see
+  it before sending and can untick "Show this picture to the kid" (on the web;
+  Telegram says which change has one and sends it).
+- **Value tables**: Predict and Fix the bug exercises come with a table of how
+  the variables change. Predict shows it after he answers; Fix the bug has it
+  folded as help. Untick "Keep the value table" on the draft to leave it out.
 
 ## Learning path
 

@@ -7,7 +7,7 @@ in one place. Used by the web app now and the Telegram bot later.
 import json
 import sqlite3
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from importlib.resources import files
 
@@ -70,6 +70,7 @@ class Exercise:
     on_own: bool | None = None  # the parent's "solved on his own?" (None: not asked/answered)
     done_at: str | None = None  # UTC text, as SQLite stores it
     kid_answer: dict | None = None  # Predict / Order the lines: see schema_5.sql
+    trace: dict | None = None  # how the values change (Predict, Fix): shown after answering
 
     @property
     def answered(self) -> bool:
@@ -84,6 +85,7 @@ class Feedback:
     sent_at: str
     seen: bool
     praise: str = ""  # the opening line, as the parent approved it ("" for none)
+    visuals: list = field(default_factory=list)  # one picture (or None) per change
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,7 @@ class Draft:
     is_review: bool = False
     code: str = ""
     answer: str = ""
+    trace: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -161,13 +164,13 @@ def kid_today(conn: sqlite3.Connection) -> list[Exercise]:
 
 def feedback_for(conn: sqlite3.Connection, exercise_id: int) -> list[Feedback]:
     rows = conn.execute(
-        "SELECT round, message_to_kid, sent_at, seen_by_kid_at, praise FROM feedback "
+        "SELECT round, message_to_kid, sent_at, seen_by_kid_at, praise, visuals FROM feedback "
         "WHERE exercise_id = ? ORDER BY id",
         (exercise_id,),
     ).fetchall()
     return [
         Feedback(r["round"], json.loads(r["message_to_kid"]), r["sent_at"], r[3] is not None,
-                 r["praise"])
+                 r["praise"], json.loads(r["visuals"]) if r["visuals"] else [])
         for r in rows
     ]
 
@@ -315,25 +318,32 @@ def create_exercise(conn: sqlite3.Connection, title: str, body: str, source: str
 
 def _insert_exercise(conn: sqlite3.Connection, title: str, body: str, source: str,
                      skill_id: str | None, kind: str, is_review: bool, note: str, code: str,
-                     answer: str) -> int:
+                     answer: str, trace: dict | None = None) -> int:
     """Call inside a transaction."""
     return conn.execute(
         # The local date: kid_today compares with the family's day, not UTC's.
         "INSERT INTO exercises (title, body_md, source, assigned_on, skill_id, kind, is_review, "
         "note, task_json) VALUES (?, ?, ?, date('now', 'localtime'), ?, ?, ?, ?, ?)",
         (title.strip(), body.strip(), source, skill_id or None, kind, int(is_review),
-         note.strip(), _task_json(code, answer)),
+         note.strip(), _task_json(code, answer, trace)),
     ).lastrowid
 
 
-def _task_json(code: str, answer: str) -> str | None:
+def _task_json(code: str, answer: str, trace: dict | None = None) -> str | None:
     code, answer = code.rstrip(), answer.strip()
-    return json.dumps({"code": code, "answer": answer}) if code or answer else None
+    if not (code or answer or trace):
+        return None
+    task = {"code": code, "answer": answer}
+    if trace:
+        task["trace"] = trace
+    return json.dumps(task)
 
 
 def send_feedback(conn: sqlite3.Connection, exercise_id: int, changes: list[str],
-                  praise: str = "") -> None:
+                  praise: str = "", pictures: list[bool] | None = None) -> None:
     """Send the parent's message to the kid: the praise line, then the changes.
+
+    `pictures[i]` says whether change slot i keeps its picture (None: all keep it).
 
     `changes` are in the order of the review's suggestions (one slot each, "" for a
     dropped one), so each sent change keeps its category. Empty changes are
@@ -342,6 +352,11 @@ def send_feedback(conn: sqlite3.Connection, exercise_id: int, changes: list[str]
     suggestions = review.suggestions if review else []
     categories = [suggestions[i]["category"] if i < len(suggestions) else "own"
                   for i, c in enumerate(changes) if c.strip()]
+    # The picture of each sent change, unless the parent unchecked it (None: keep all).
+    visuals = [suggestions[i].get("aid")
+               if i < len(suggestions) and (pictures is None or (i < len(pictures) and pictures[i]))
+               else None
+               for i, c in enumerate(changes) if c.strip()]
     changes = [c.strip() for c in changes if c.strip()]
     praise = praise.strip()
     if not changes and not praise:
@@ -359,9 +374,9 @@ def send_feedback(conn: sqlite3.Connection, exercise_id: int, changes: list[str]
         _move(conn, exercise, Event.PARENT_SEND_FEEDBACK)
         conn.execute(
             "INSERT INTO feedback (exercise_id, review_id, round, message_to_kid, parent_action, "
-            "praise, categories) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "praise, categories, visuals) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (exercise_id, review.id if review else None, exercise.round, json.dumps(changes), action,
-             praise, json.dumps(categories)),
+             praise, json.dumps(categories), json.dumps(visuals)),
         )
 
 
@@ -552,7 +567,7 @@ async def suggest_exercises(conn: sqlite3.Connection, ladder: curriculum.Ladder,
                 "INSERT INTO exercise_drafts (title, body_md, note, model, skill_id, kind, "
                 "is_review, task_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (d.title.strip(), d.body.strip(), d.note.strip(), generated.model, step.skill_id,
-                 step.kind, int(step.review), _task_json(d.code, d.answer)),
+                 step.kind, int(step.review), _task_json(d.code, d.answer, d.trace)),
             ).lastrowid
             for d in (generated.first, generated.second)
         ]
@@ -561,15 +576,15 @@ async def suggest_exercises(conn: sqlite3.Connection, ladder: curriculum.Ladder,
 
 def add_draft(conn: sqlite3.Connection, draft_id: int, title: str | None = None,
               body: str | None = None, code: str | None = None,
-              answer: str | None = None) -> int:
+              answer: str | None = None, keep_trace: bool = True) -> int:
     """Turn an open draft into an exercise for the kid, with the parent's edits if any.
-    The draft's skill, kind and note go with it."""
+    The draft's skill, kind, note and value table (unless dropped) go with it."""
     draft = get_open_draft(conn, draft_id)
     with conn:  # one transaction: a draft becomes exactly one exercise
         exercise_id = _insert_exercise(
             conn, title or draft.title, body or draft.body_md, "ai", draft.skill_id, draft.kind,
             draft.is_review, draft.note, draft.code if code is None else code,
-            draft.answer if answer is None else answer)
+            draft.answer if answer is None else answer, draft.trace if keep_trace else None)
         conn.execute("UPDATE exercise_drafts SET status = 'added', exercise_id = ? WHERE id = ?",
                      (exercise_id, draft_id))
     return exercise_id
@@ -880,15 +895,19 @@ def _task(row: sqlite3.Row) -> tuple[str, str]:
     return task.get("code", ""), task.get("answer", "")
 
 
+def _trace(row: sqlite3.Row) -> dict | None:
+    return json.loads(row["task_json"]).get("trace") if row["task_json"] else None
+
+
 def _exercise(row: sqlite3.Row) -> Exercise:
     return Exercise(
         row["id"], row["title"], row["body_md"], Status(row["status"]), row["round"],
         row["assigned_on"], row["skill_id"], row["kind"], bool(row["is_review"]), row["note"],
         *_task(row), None if row["on_own"] is None else bool(row["on_own"]), row["done_at"],
-        json.loads(row["kid_answer"]) if row["kid_answer"] else None,
+        json.loads(row["kid_answer"]) if row["kid_answer"] else None, _trace(row),
     )
 
 
 def _draft(row: sqlite3.Row) -> Draft:
     return Draft(row["id"], row["title"], row["body_md"], row["note"], row["skill_id"],
-                 row["kind"], bool(row["is_review"]), *_task(row))
+                 row["kind"], bool(row["is_review"]), *_task(row), _trace(row))

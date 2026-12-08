@@ -2,10 +2,7 @@
 {% block title %}{{ exercise.title }}{% endblock %}
 {% block heading %}{{ exercise.title }}{% endblock %}
 
-{% macro numbered(code) -%}
-<pre class="code">{% for line in code.splitlines() %}<span class="ln">{{ "%3d"|format(loop.index) }}</span> {{ line }}
-{% endfor %}</pre>
-{%- endmacro %}
+{% from "_macros.html" import numbered, aid, trace_table %}
 
 {% macro changes_list(f) -%}
   {% if f.praise %}<p class="praise">{{ f.praise }}</p>{% endif %}
@@ -13,6 +10,8 @@
     <div class="change">
       <p class="change-number">Change {{ loop.index }} of {{ f.changes|length }}</p>
       <p>{{ change }}</p>
+      {% set picture = f.visuals[loop.index0] if f.visuals|length > loop.index0 else none %}
+      {% if picture %}{{ aid(picture, codes.get(f.round, "")) }}{% endif %}
     </div>
   {% endfor %}
 {%- endmacro %}
@@ -62,6 +61,12 @@
   <h3>The program</h3>
   {{ numbered(exercise.code) }}
   {% endif %}
+  {% if exercise.kind == "fix" and exercise.trace %}
+  <details>
+    <summary>Help: how the values change</summary>
+    {{ trace_table(exercise.trace) }}
+  </details>
+  {% endif %}
 </section>
 
 {% if exercise.kind == "predict" %}
@@ -93,6 +98,7 @@
       </tbody>
     </table>
     <p>{{ comparison.hint }}{% if not comparison.same %} The underline shows where it starts to be different.{% endif %}</p>
+    {% if exercise.trace %}{{ trace_table(exercise.trace, "How the values change when the program runs") }}{% endif %}
   {% elif exercise.kid_answer %}
     <h2>Your answer</h2>
     <pre class="code">{{ exercise.kid_answer.prediction }}</pre>

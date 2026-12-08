@@ -2,6 +2,8 @@
 {% block head %}{% if exercise.status == Status.REVIEWING %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
 {% block title %}{{ exercise.title }}{% endblock %}
 {% block heading %}{{ exercise.title }}{% endblock %}
+{% from "_macros.html" import aid, trace_table %}
+
 {% macro on_own_choice() %}
   <fieldset class="choice">
     <legend>Did he solve it on his own?</legend>
@@ -28,6 +30,7 @@
   <pre class="code">{{ exercise.answer }}</pre>
   {% endif %}
   {% if exercise.note %}<p class="small">Why (only you see this): {{ exercise.note }}</p>{% endif %}
+  {% if exercise.trace %}{{ trace_table(exercise.trace, "Value table (the kid sees it " ~ ("after answering" if exercise.kind == "predict" else "as help") ~ ")") }}{% endif %}
 </details>
 
 {% for s in submissions|reverse %}
@@ -75,6 +78,11 @@
         <p class="small">Why (only you see this): {{ s.why_for_parent }}</p>
         <label for="change{{ loop.index }}">What the kid reads</label>
         <textarea id="change{{ loop.index }}" name="change" rows="4">{{ s.draft_for_kid }}</textarea>
+        {% if s.aid %}
+          {{ aid(s.aid, submissions[-1].code if submissions else "") }}
+          <label class="check"><input type="checkbox" name="picture" value="{{ loop.index0 }}" checked>
+            Show this picture to the kid</label>
+        {% endif %}
       </div>
     {% endfor %}
     {% if exercise.round >= MAX_ROUNDS %}
@@ -159,7 +167,7 @@
   {% for f in feedback %}
     <p class="small">Round {{ f.round }} of {{ MAX_ROUNDS }} · {{ f.sent_at|when }} · {% if f.seen %}seen{% else %}not seen yet{% endif %}</p>
     {% if f.praise %}<p>{{ f.praise }}</p>{% endif %}
-    {% if f.changes %}<ul>{% for c in f.changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+    {% if f.changes %}<ul>{% for c in f.changes %}<li>{{ c }}{% if f.visuals|length > loop.index0 and f.visuals[loop.index0] %} <span class="small">(with a picture)</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
   {% endfor %}
 </section>
 {% endif %}

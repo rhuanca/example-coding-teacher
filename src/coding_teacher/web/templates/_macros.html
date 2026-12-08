@@ -1,0 +1,55 @@
+{# Shared by the kid's and the parent's pages. Pictures are drawn from data
+   (visuals.py): no code is run. #}
+
+{% macro numbered(code, marked=()) -%}
+<pre class="code">{% for line in code.splitlines() %}<span class="{% if loop.index in marked %}hl{% endif %}"><span class="ln">{{ "%3d"|format(loop.index) }}</span> {{ line }}{% if loop.index in marked %}   <span class="look">&larr; look here</span>{% endif %}</span>
+{% endfor %}</pre>
+{%- endmacro %}
+
+{% macro trace_table(t, caption="How the values change") -%}
+<table class="trace">
+  <caption>{{ caption }}</caption>
+  <thead><tr><th scope="col">Step</th>{% for c in t.columns %}<th scope="col"><code>{{ c }}</code></th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for row in t.rows[:5] %}
+    <tr><td>{{ loop.index }}</td>{% for cell in row %}<td><code>{{ cell }}</code></td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if t.rows|length > 5 %}
+<details>
+  <summary>Show more rows ({{ t.rows|length - 5 }})</summary>
+  <table class="trace">
+    <thead><tr><th scope="col">Step</th>{% for c in t.columns %}<th scope="col"><code>{{ c }}</code></th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in t.rows[5:] %}
+      <tr><td>{{ loop.index + 5 }}</td>{% for cell in row %}<td><code>{{ cell }}</code></td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endif %}
+{%- endmacro %}
+
+{% macro aid(a, code="") -%}
+<div class="aid">
+{% if a.kind == "highlight" %}
+  <p class="aid-label">Look at {% if a.lines|length == 1 %}line{% else %}lines{% endif %} {{ a.lines|join(", ") }}.</p>
+  {% if code %}{{ numbered(code, a.lines) }}{% endif %}
+{% elif a.kind == "before_after" %}
+  <p class="aid-label">Before</p>
+  <pre class="code">{{ a.before }}</pre>
+  <p class="aid-label">After</p>
+  <pre class="code">{{ a.after }}</pre>
+{% elif a.kind == "trace" %}
+  {{ trace_table(a) }}
+{% elif a.kind == "grid" %}
+  <table class="grid">
+    <caption>The grid</caption>
+    <tbody>
+    {% for row in a.rows %}<tr>{% for cell in row %}<td><code>{{ cell }}</code></td>{% endfor %}</tr>{% endfor %}
+    </tbody>
+  </table>
+{% endif %}
+</div>
+{%- endmacro %}

@@ -15,9 +15,14 @@ def memory_db():
     return conn
 
 
-def make_review(n: int = 1, changes: int = 2) -> Review:
+HIGHLIGHT = {"kind": "highlight", "lines": [1]}
+
+
+def make_review(n: int = 1, changes: int = 2, aid: dict | None = None) -> Review:
+    """`aid`: a picture on the first change."""
     both = (
-        Suggestion("structure", "line 1", f"why 1 ({n})", f"Put lines 1-3 in a function ({n})."),
+        Suggestion("structure", "line 1", f"why 1 ({n})", f"Put lines 1-3 in a function ({n}).",
+                   aid),
         Suggestion("naming", "line 2", f"why 2 ({n})", f"Rename x to total on line 2 ({n})."),
     )
     return Review(
@@ -33,16 +38,18 @@ def make_review(n: int = 1, changes: int = 2) -> Review:
 class FakeReviewer:
     """Async stand-in for reviewer.review_code. Records every call."""
 
-    def __init__(self, fail_with: Exception | None = None, changes: int = 2):
+    def __init__(self, fail_with: Exception | None = None, changes: int = 2,
+                 aid: dict | None = None):
         self.calls: list[tuple] = []
         self.fail_with = fail_with
         self.changes = changes
+        self.aid = aid
 
     async def __call__(self, exercise, code, round_, earlier, child_level):
         self.calls.append((exercise, code, round_, earlier, child_level))
         if self.fail_with is not None:
             raise self.fail_with
-        return make_review(len(self.calls), self.changes)
+        return make_review(len(self.calls), self.changes, self.aid)
 
 
 class FakeGenerator:
@@ -76,5 +83,5 @@ def make_suggest(conn, generator, daily_cap: int = 12):
     return functools.partial(service.suggest_exercises, conn, LADDER, generator, "m", daily_cap)
 
 
-__all__ = ["LADDER", "AIFailed", "FakeGenerator", "FakeReviewer", "ReviewFailed", "make_review",
+__all__ = ["HIGHLIGHT", "LADDER", "AIFailed", "FakeGenerator", "FakeReviewer", "ReviewFailed", "make_review",
            "make_suggest", "memory_db"]

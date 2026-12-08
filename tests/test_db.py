@@ -72,6 +72,19 @@ class InitDbTest(unittest.TestCase):
         self.conn.execute("INSERT INTO exercises (title, body_md, source, kid_answer) "
                           "VALUES ('t', 'b', 'ai', '{}')")
 
+    def test_version_6_keeps_old_messages_without_pictures(self):
+        from importlib.resources import files
+
+        for name in db.SCHEMA_FILES[:5]:
+            self.conn.executescript(files("coding_teacher").joinpath(name).read_text())
+        self.conn.execute("INSERT INTO exercises (title, body_md, source) VALUES ('T', 'B', 'ai')")
+        self.conn.execute("INSERT INTO feedback (exercise_id, round, message_to_kid, parent_action) "
+                          "VALUES (1, 1, '[\"a\"]', 'approved')")
+        self.conn.commit()
+        db.init_db(self.conn)
+        self.assertGreaterEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 6)
+        self.assertIsNone(self.conn.execute("SELECT visuals FROM feedback").fetchone()[0])
+
     def test_kind_and_marks_are_checked(self):
         db.init_db(self.conn)
         with self.assertRaises(sqlite3.IntegrityError):

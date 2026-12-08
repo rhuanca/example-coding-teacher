@@ -8,6 +8,7 @@ kid sees it.
 import functools
 from dataclasses import dataclass
 
+from coding_teacher import visuals
 from coding_teacher.reviewer import AIFailed, ask_json, json_from, make_client
 
 _EXERCISE_SCHEMA = {
@@ -18,8 +19,17 @@ _EXERCISE_SCHEMA = {
         "note": {"type": "string"},
         "code": {"type": "string"},
         "answer": {"type": "string"},
+        "trace": {
+            "type": "object",
+            "properties": {
+                "columns": {"type": "array", "items": {"type": "string"}},
+                "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+            },
+            "required": ["columns", "rows"],
+            "additionalProperties": False,
+        },
     },
-    "required": ["title", "body", "note", "code", "answer"],
+    "required": ["title", "body", "note", "code", "answer", "trace"],
     "additionalProperties": False,
 }
 
@@ -65,6 +75,9 @@ Never indent anything else.
   - Plain text, no Markdown symbols.
 - code: the program that comes with the exercise, as <kind_rules> says, or "".
 - answer: as <kind_rules> says, or "".
+- trace: for Predict and Fix the bug, a table of how the variables change when the \
+program runs: columns = the variable names (at most 5), one row per step (at most \
+12), values as Python shows them. For other kinds, empty columns and rows.
 - note: for the parent. One or two sentences on what it practises and why now. \
 Then a line that starts with "Check: " and shows how the result comes out.
 
@@ -143,6 +156,7 @@ class Idea:
     note: str
     code: str = ""
     answer: str = ""
+    trace: dict | None = None  # how the values change (visuals.clean_trace), or None
 
 
 @dataclass(frozen=True)
@@ -188,7 +202,7 @@ async def generate_exercises(client, model: str, target: Target, past_titles: li
 def parse_response(response, kind: str) -> Generated:
     data = json_from(response)
     try:
-        first, second = Idea(**data["first"]), Idea(**data["second"])
+        first, second = _idea(data["first"], kind), _idea(data["second"], kind)
         empty = not all(i.title.strip() and i.body.strip() for i in (first, second))
     except (KeyError, TypeError, AttributeError) as e:
         raise AIFailed("The AI reply was not in the expected format.") from e
@@ -200,6 +214,15 @@ def parse_response(response, kind: str) -> Generated:
             raise AIFailed(f"The AI suggestion was not complete ({problem}). Try again.")
     return Generated(first, second, response.model, response.usage.input_tokens,
                      response.usage.output_tokens)
+
+
+TRACE_KINDS = ("predict", "fix")
+
+
+def _idea(data: dict, kind: str) -> Idea:
+    fields = {k: data[k] for k in ("title", "body", "note", "code", "answer")}
+    trace = visuals.clean_trace(data.get("trace")) if kind in TRACE_KINDS else None
+    return Idea(**fields, trace=trace)
 
 
 def kind_problem(kind: str, idea: Idea) -> str:

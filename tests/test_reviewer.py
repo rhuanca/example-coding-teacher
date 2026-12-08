@@ -143,6 +143,37 @@ class ParseResponseTest(unittest.TestCase):
                 parse_response(fake_response(text))
 
 
+class AidTest(unittest.TestCase):
+    def test_every_change_must_say_whether_it_has_a_picture(self):
+        change = reviewer._SUGGESTION_SCHEMA
+        self.assertIn("aid", change["required"])
+        self.assertEqual(set(reviewer.AID_SCHEMA["required"]),
+                         set(reviewer.AID_SCHEMA["properties"]))
+        self.assertIn("Never for logic", reviewer.SYSTEM_PROMPT)
+
+    def test_a_picture_is_checked_against_the_code(self):
+        aid = {"kind": "highlight", "lines": [2, 40], "before": "", "after": "", "columns": [],
+               "rows": []}
+        reply = {**GOOD_REPLY, "changes": [{**CHANGE_1, "aid": aid}, CHANGE_2]}
+        review = parse_response(fake_response(json.dumps(reply)), code_lines=5)
+        self.assertEqual(review.changes[0].aid, {"kind": "highlight", "lines": [2]})
+        self.assertIsNone(review.changes[1].aid)
+
+    def test_a_logic_fix_as_before_after_is_dropped(self):
+        aid = {"kind": "before_after", "lines": [], "before": "if x = 1:", "after": "if x == 1:",
+               "columns": [], "rows": []}
+        reply = {**GOOD_REPLY, "changes": [{**CHANGE_1, "category": "logic", "aid": aid}]}
+        self.assertIsNone(parse_response(fake_response(json.dumps(reply)), 5).changes[0].aid)
+
+    def test_review_code_counts_the_lines_of_his_code(self):
+        aid = {"kind": "highlight", "lines": [2], "before": "", "after": "", "columns": [],
+               "rows": []}
+        reply = {**GOOD_REPLY, "changes": [{**CHANGE_1, "aid": aid}]}
+        client = FakeClient(response=fake_response(json.dumps(reply)))
+        review = asyncio.run(review_code(client, "m", "t", "a = 1\nb = 2", 1, [], LEVEL))
+        self.assertEqual(review.changes[0].aid["lines"], [2])
+
+
 class ReviewCodeTest(unittest.TestCase):
     def test_request_shape(self):
         client = FakeClient(response=fake_response(json.dumps(GOOD_REPLY)))

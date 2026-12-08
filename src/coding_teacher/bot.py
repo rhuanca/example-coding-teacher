@@ -29,7 +29,7 @@ from telegram.ext import (
     filters,
 )
 
-from coding_teacher import core, curriculum, service
+from coding_teacher import core, curriculum, service, visuals
 from coding_teacher.config import Config
 from coding_teacher.core import MAX_ROUNDS, Status
 from coding_teacher.reviewer import AIFailed
@@ -148,6 +148,9 @@ def review_text(exercise: service.Exercise, review: service.StoredReview,
             f"Why: {suggestion['why_for_parent']}",
             reads,
         ]
+        if suggestion.get("aid") and draft:
+            lines.append(f"With a picture: {visuals.LABELS[suggestion['aid']['kind']]} "
+                         "(to leave it out, send from the web page)")
     lines.append("")
     if last:
         lines.append("After this, the kid's next code finishes the exercise. "

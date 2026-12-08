@@ -334,6 +334,7 @@ def create_app(
             latest=feedback[-1] if feedback else None,
             earlier=feedback[:-1],
             last_code=submissions[-1].code if submissions else "",
+            codes={s.round: s.code for s in submissions},  # for marked lines in pictures
             final=is_final_submission(exercise.status, exercise.round),
             problem=problem,
             code=code,
@@ -414,7 +415,8 @@ def create_app(
         try:
             service.add_draft(conn, draft_id, title, body,
                               None if code is None else str(code),
-                              None if answer is None else str(answer))
+                              None if answer is None else str(answer),
+                              keep_trace=not form.get("trace_shown") or bool(form.get("keep_trace")))
         except service.NotFound:
             return redirect("/parent#notice", request, "That suggestion was already added or discarded.",
                             "problem")
@@ -483,8 +485,11 @@ def create_app(
         here = f"/parent/exercise/{exercise_id}"
         exercise_or_404(exercise_id)
         changes = [str(c) for c in form.getlist("change")]
+        kept = {str(v) for v in form.getlist("picture")}
+        pictures = [str(i) in kept for i in range(len(changes))]
         try:
-            service.send_feedback(conn, exercise_id, changes, str(form.get("praise", "")))
+            service.send_feedback(conn, exercise_id, changes, str(form.get("praise", "")),
+                                  pictures)
         except ValueError as e:
             return redirect(here, request, str(e), "problem")
         except InvalidTransition:

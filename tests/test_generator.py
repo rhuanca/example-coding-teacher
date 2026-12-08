@@ -119,6 +119,26 @@ class ParseTest(unittest.TestCase):
                 parse_response(fake_response(reply(fields)), kind)
 
 
+class TraceTest(unittest.TestCase):
+    TRACE = {"columns": ["n", "total"], "rows": [["1", "1"], ["2", "3"]]}
+
+    def test_the_schema_asks_for_a_value_table(self):
+        self.assertIn("trace", generator._EXERCISE_SCHEMA["required"])
+        self.assertIn("trace: for Predict and Fix the bug", generator.SYSTEM_PROMPT)
+
+    def test_kept_for_predict_and_fix_only(self):
+        program = "x = 1\ny = 2\nprint(x + y)"
+        fields = {"code": program, "answer": "3", "trace": self.TRACE}
+        for kind, kept in (("predict", True), ("fix", True), ("modify", False)):
+            with self.subTest(kind):
+                idea = parse_response(fake_response(reply(fields)), kind).first
+                self.assertEqual(idea.trace, self.TRACE if kept else None)
+
+    def test_a_bad_table_is_dropped_not_refused(self):
+        fields = {"code": "print(1)", "answer": "1", "trace": {"columns": [], "rows": []}}
+        self.assertIsNone(parse_response(fake_response(reply(fields)), "predict").first.trace)
+
+
 class CallTest(unittest.TestCase):
     def test_request_shape(self):
         client = FakeClient(fake_response(json.dumps(GOOD_REPLY)))

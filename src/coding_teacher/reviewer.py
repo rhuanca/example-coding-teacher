@@ -17,7 +17,25 @@ from dataclasses import dataclass
 
 import anthropic
 
+from coding_teacher import visuals
+
 CATEGORIES = ["formatting", "naming", "structure", "logic", "efficiency"]
+
+# A picture for one change (see visuals.py). Every field is required by the
+# schema; unused ones are empty, and kind "none" means no picture.
+AID_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "kind": {"type": "string", "enum": ["none", *visuals.KINDS]},
+        "lines": {"type": "array", "items": {"type": "integer"}},
+        "before": {"type": "string"},
+        "after": {"type": "string"},
+        "columns": {"type": "array", "items": {"type": "string"}},
+        "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+    },
+    "required": ["kind", "lines", "before", "after", "columns", "rows"],
+    "additionalProperties": False,
+}
 
 _SUGGESTION_SCHEMA = {
     "type": "object",
@@ -26,8 +44,9 @@ _SUGGESTION_SCHEMA = {
         "line_hint": {"type": "string"},
         "why_for_parent": {"type": "string"},
         "draft_for_kid": {"type": "string"},
+        "aid": AID_SCHEMA,
     },
-    "required": ["category", "line_hint", "why_for_parent", "draft_for_kid"],
+    "required": ["category", "line_hint", "why_for_parent", "draft_for_kid", "aid"],
     "additionalProperties": False,
 }
 
@@ -71,6 +90,14 @@ For each change write:
 - draft_for_kid: the message for the child. Rules for this text:
   - One concrete action. Say exactly what to change and where (name the line).
   - Short: at most three sentences. Do not write the corrected code for them.
+- aid: at most one picture that makes the change clearer, or kind "none". Use one \
+only when it helps a child who reads literally; leave the other fields empty.
+  - highlight: lines = the line numbers of his code to look at.
+  - before_after: only for naming or formatting: a few lines of his code before, \
+and the same lines after the change. Never for logic: never write the fix.
+  - trace: columns = variable names; rows = their values, one row per step, to show \
+what the code does (for example, why a loop never stops). At most 5 columns and 12 rows.
+  - grid: rows = the cells of a 2D list, when the code uses one.
 
 Rules for praise and draft_for_kid:
   - Literal words. No idioms, no jokes, no sarcasm, no metaphors.
@@ -89,6 +116,7 @@ class Suggestion:
     line_hint: str
     why_for_parent: str
     draft_for_kid: str
+    aid: dict | None = None  # a checked picture (visuals.clean_aid), or None
 
 
 @dataclass(frozen=True)
@@ -204,13 +232,13 @@ async def review_code(
                               build_user_message(exercise, code, round_, earlier_messages,
                                                  child_level),
                               REVIEW_SCHEMA)
-    return parse_response(response)
+    return parse_response(response, len(code.splitlines()))
 
 
-def parse_response(response) -> Review:
+def parse_response(response, code_lines: int = 0) -> Review:
     data = json_from(response)
     try:
-        changes = tuple(Suggestion(**c) for c in data["changes"][:MAX_CHANGES])
+        changes = tuple(_suggestion(c, code_lines) for c in data["changes"][:MAX_CHANGES])
         return Review(
             parent_summary=data["parent_summary"],
             praise=data["praise"].strip(),
@@ -221,6 +249,12 @@ def parse_response(response) -> Review:
         )
     except (KeyError, TypeError, AttributeError) as e:
         raise ReviewFailed("The AI reply was not in the expected format.") from e
+
+
+def _suggestion(data: dict, code_lines: int) -> Suggestion:
+    fields = {k: data[k] for k in ("category", "line_hint", "why_for_parent", "draft_for_kid")}
+    return Suggestion(**fields, aid=visuals.clean_aid(data.get("aid"), data["category"],
+                                                      code_lines))
 
 
 API_URL = "https://api.anthropic.com"

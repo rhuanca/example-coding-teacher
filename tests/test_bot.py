@@ -255,6 +255,17 @@ class TypingTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(telegram.kinds().count("typing"), 2)
 
 
+class PictureLabelTest(BotTestCase):
+    async def test_the_review_says_which_change_has_a_picture(self):
+        self.reviewer.aid = {"kind": "trace", "columns": ["n"], "rows": [["1"]]}
+        await self.kid_sends()
+        text = self.telegram.last_review_text
+        self.assertEqual(text.count("With a picture: value table"), 1)
+        await self.press("drop", n=1)
+        self.assertNotIn("With a picture", self.telegram.last_review_text,
+                         "a dropped change sends no picture")
+
+
 class ButtonTest(BotTestCase):
     async def asyncSetUp(self):
         await self.kid_sends()

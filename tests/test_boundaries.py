@@ -11,7 +11,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent.parent / "src" / "coding_teacher"
 LLM_MODULES = {"reviewer.py", "generator.py"}
-PURE_MODULES = ["core.py", "curriculum.py", "answers.py"]
+PURE_MODULES = ["core.py", "curriculum.py", "answers.py", "visuals.py"]
 NO_IO_IN_CORE = {"sqlite3", "socket", "subprocess", "os", "io", "urllib", "http", "asyncio"}
 
 
