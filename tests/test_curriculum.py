@@ -184,9 +184,9 @@ class NextStepTest(unittest.TestCase):
     def setUp(self):
         self.ladder = c.parse_ladder(SMALL)
 
-    def next(self, done=(), known=(), skip=(), today=DAY):
+    def next(self, done=(), known=(), skip=(), today=DAY, allow_review=True):
         states = c.skill_states(self.ladder, list(done), set(known), set(skip))
-        return c.next_step(self.ladder, states, today)
+        return c.next_step(self.ladder, states, today, allow_review)
 
     def test_starts_at_the_first_step_of_the_first_skill(self):
         self.assertEqual(self.next(), c.Step("one", "predict"))
@@ -213,14 +213,28 @@ class NextStepTest(unittest.TestCase):
         self.assertFalse(self.next(done, today=day(2)).review)
         self.assertEqual(self.next(done, today=day(3)), c.Step("one", "predict", review=True))
 
-    def test_review_gaps_grow(self):
+    def test_review_gaps_grow_then_reviews_end(self):
         done = mastered("one", 1) + [c.Done("one", "predict", day(3)),
                                      c.Done("one", "make", day(10), True)]
         states = c.skill_states(self.ladder, done, set())
         self.assertEqual(states["one"].reviews, 2)
         self.assertEqual(states["one"].next_review, day(10 + 21))
         later = done + [c.Done("one", "predict", day(31))]
-        self.assertEqual(c.skill_states(self.ladder, later, set())["one"].next_review, day(31 + 21))
+        self.assertIsNone(c.skill_states(self.ladder, later, set())["one"].next_review)
+        self.assertEqual(self.next(later, known=["two", "three"], today=day(100)), None)
+
+    def test_a_weak_last_review_starts_the_reviews_again(self):
+        done = mastered("one", 1) + [c.Done("one", "predict", day(3)),
+                                     c.Done("one", "make", day(10), True),
+                                     c.Done("one", "make", day(31), False)]
+        state = c.skill_states(self.ladder, done, set())["one"]
+        self.assertEqual(state.next_review, day(31 + 2))
+        self.assertTrue(state.needs_practice)
+
+    def test_at_most_one_review_a_day(self):
+        done = mastered("one", 1)
+        self.assertTrue(self.next(done, today=day(3)).review)
+        self.assertEqual(self.next(done, today=day(3), allow_review=False), c.Step("two", "predict"))
 
     def test_a_review_not_on_his_own_comes_back_soon_and_keeps_can_do(self):
         done = mastered("one", 1) + [c.Done("one", "make", day(3), False)]

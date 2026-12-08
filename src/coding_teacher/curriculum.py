@@ -6,8 +6,11 @@ Everything about progress is derived from those, nothing is stored:
 - A skill is *can do* after two Make exercises solved on his own, on two
   different days. The parent can also mark a skill *known* (no exercises).
 - The next exercise is the first missing step of the first skill that is not
-  known or can-do, unless a spaced review is due first.
+  known or can-do, unless a spaced review is due first (at most one review a
+  day: the caller passes allow_review=False once one was given today).
 - A can-do skill comes back as a short review 2, then 7, then 21 days later.
+  When the 21-day review goes well, the skill needs no more reviews, so
+  reviews never crowd out new work.
   A review not solved on his own brings the next one back to 2 days and flags
   the skill for the parent; the skill stays can-do (the kid's list of things
   he can do never shrinks).
@@ -28,7 +31,7 @@ KIND_LABELS = {
 }
 CODE_KINDS = ("fix", "modify", "make")  # the kid sends code; reviewed by the AI
 MASTERY_MAKES = 2
-REVIEW_GAPS = (2, 7, 21)  # days until the next review; the last one repeats
+REVIEW_GAPS = (2, 7, 21)  # days until the next review; none after the last
 
 
 class LadderError(ValueError):
@@ -178,7 +181,7 @@ class SkillState:
     steps_done: frozenset[str] = frozenset()
     can_do_on: date | None = None
     reviews: int = 0  # reviews done since can-do
-    next_review: date | None = None
+    next_review: date | None = None  # None: no review planned (or all done)
     needs_practice: bool = False  # the last review was not solved on his own
 
 
@@ -230,17 +233,20 @@ def skill_states(ladder: Ladder, done: list[Done], known: set[str],
             last_day = review.day
             needs_practice = review.on_own is False
             gap_index = 0 if needs_practice else gap_index + 1
-        gap = REVIEW_GAPS[min(gap_index, len(REVIEW_GAPS) - 1)]
+        next_review = (last_day + timedelta(days=REVIEW_GAPS[gap_index])
+                       if gap_index < len(REVIEW_GAPS) else None)
         states[skill.id] = SkillState(Status.CAN_DO, frozenset(steps_done), can_do_on,
-                                      len(after), last_day + timedelta(days=gap), needs_practice)
+                                      len(after), next_review, needs_practice)
     return states
 
 
-def next_step(ladder: Ladder, states: dict[str, SkillState], today: date) -> Step | None:
-    """What to practise next: a due review first, else the next new step.
-    None when the whole ladder is done."""
+def next_step(ladder: Ladder, states: dict[str, SkillState], today: date,
+              allow_review: bool = True) -> Step | None:
+    """What to practise next: a due review first (if allowed), else the next
+    new step. None when the whole ladder is done and no review is due."""
     due = [(state.next_review, n, skill) for n, skill in enumerate(ladder.skills)
-           if (state := states[skill.id]).status is Status.CAN_DO and state.next_review <= today]
+           if allow_review and (state := states[skill.id]).next_review is not None
+           and state.next_review <= today]
     if due:
         _, _, skill = min(due, key=lambda t: (t[0], t[1]))
         return Step(skill.id, review_kind(skill, states[skill.id].reviews), review=True)

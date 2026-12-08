@@ -12,17 +12,30 @@
 #       make     - write a program
 #     Every skill ends with "make": two Makes solved on his own, on different
 #     days, mean "I can do this".
-#     A new idea gets all five; an extension of a known idea gets
-#     predict, modify, make. "fix" only where beginners often go wrong.
+#     All five only for a new idea; an extension of a known idea gets
+#     predict, modify, make; "fix" only where beginners often go wrong;
+#     "parsons" only where the order or indentation of lines is the hard part.
 #   - `can_do` is shown to the kid as written: literal, starts with "I can".
-#   - `max_lines` is about how long a Make program in this level should be.
+#   - `max_lines` is about how long the capstone program of this level is.
+#   - `capstone` is split into milestones; each milestone is a program that runs.
+#
+# The path (chosen 2026-12-07 after two architects' drafts and two consultant
+# reviews): a concept ladder, with one game of his own that grows from Level 3
+# to Level 6 (version 1 guessing game, 2 rebuilt from functions, 3 scores in
+# a list, 4 a menu). Each version is a new file copied from the last one: his
+# finished version is never overwritten. From Level 7 he chooses at the start
+# of each level: a fresh game, or the next version of his own game.
+# Conventions for exercises:
+#   - Bugs are planted only in small exercises, never in his own game.
+#   - A "fix" exercise invites a debug print: print(f"{x=}").
+#   - Milestones are named by what the program does or what goes wrong
+#     ("the door opens for everyone"), not by the code.
 #
 # Ideas may be adapted with credit from: Raspberry Pi Foundation projects
 # (CC BY-SA 4.0), Exercism Python (MIT), Teach Computing (OGL v3),
 # Al Sweigart, "Invent Your Own Computer Games with Python" (CC BY-NC-SA 3.0).
 
 [kid]
-# What his exercise stories are about (his interest). Empty: everyday topics.
 theme = ""
 
 [[level]]
@@ -76,22 +89,29 @@ max_lines = 20
 [[level]]
 id = "L2"
 title = "Decisions"
-capstone = "Ticket price calculator: ask for the age and the day, then print the price."
+capstone = "Ticket price calculator. Milestone 1: ask the age and print child or adult price. Milestone 2: add the day of the week with elif. Milestone 3: add a discount with and/or, and print the price with an f-string. Milestone 4: for children only, ask about a seat at the front (an if inside an if)."
 max_lines = 25
+
+  [[level.skill]]
+  id = "f_strings"
+  title = "f-strings"
+  can_do = "I can put values inside text with an f-string."
+  keywords = ["f\"...{x}...\""]
+  steps = ["predict", "modify", "make"]
 
   [[level.skill]]
   id = "elif"
   title = "elif"
   can_do = "I can choose between more than two cases with elif."
   keywords = ["if", "elif", "else"]
-  steps = ["predict", "modify", "make"]
+  steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
   id = "compound_conditions"
   title = "and, or, not"
   can_do = "I can join conditions with and, or and not."
   keywords = ["and", "or", "not", "True", "False"]
-  steps = ["predict", "parsons", "fix", "modify", "make"]
+  steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
   id = "nested_if"
@@ -103,8 +123,15 @@ max_lines = 25
 [[level]]
 id = "L3"
 title = "Repeat until"
-capstone = "Number guessing game: the computer picks a number from 1 to 100, the player guesses, and the game says higher or lower."
-max_lines = 30
+capstone = "My game, version 1: a guessing game (he names it; save it as version_1.py). Milestone 1: the player guesses one secret number until right (while). Milestone 2: the computer picks it with random and says higher or lower. Milestone 3: count the guesses and stop after 7 with break."
+max_lines = 35
+
+  [[level.skill]]
+  id = "counters"
+  title = "counting and adding up"
+  can_do = "I can count and add up numbers in a loop."
+  keywords = ["count = count + 1", "total = total + x", "+="]
+  steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
   id = "while_loop"
@@ -112,13 +139,6 @@ max_lines = 30
   can_do = "I can repeat code while a condition is True."
   keywords = ["while", "condition"]
   steps = ["predict", "parsons", "fix", "modify", "make"]
-
-  [[level.skill]]
-  id = "counters"
-  title = "counting and adding up"
-  can_do = "I can count and add up numbers in a loop."
-  keywords = ["count = count + 1", "total = total + x", "+="]
-  steps = ["predict", "modify", "make"]
 
   [[level.skill]]
   id = "break"
@@ -131,14 +151,14 @@ max_lines = 30
   id = "random"
   title = "random numbers"
   can_do = "I can make the computer choose a random number."
-  keywords = ["import random", "random.randint"]
-  steps = ["modify", "make"]
+  keywords = ["import random", "random.randint", "random.choice"]
+  steps = ["predict", "modify", "make"]
 
 [[level]]
 id = "L4"
 title = "Functions"
-capstone = "Dice game: two players roll two dice, the bigger total wins. Every part is a function."
-max_lines = 40
+capstone = "My game, version 2: copy version_1.py to version_2.py and rebuild it from functions; it plays exactly the same. Milestone 1: a function pick_secret() that returns the secret number. Milestone 2: a function ask_guess() that returns the guess. Milestone 3: a function play_round() that plays one game and returns the number of guesses. Milestone 4: count the lines of both versions, and change the highest number in one place only."
+max_lines = 45
 
   [[level.skill]]
   id = "def_basic"
@@ -152,13 +172,20 @@ max_lines = 40
   title = "parameters"
   can_do = "I can give values to a function with parameters."
   keywords = ["def name(a, b)", "argument", "parameter"]
+  steps = ["predict", "fix", "modify", "make"]
+
+  [[level.skill]]
+  id = "return_values"
+  title = "return"
+  can_do = "I can send a value back from a function with return."
+  keywords = ["return"]
   steps = ["predict", "parsons", "fix", "modify", "make"]
 
 [[level]]
 id = "L5"
 title = "Lists"
-capstone = "High score tracker: add scores, remove scores, show them and find the best one."
-max_lines = 40
+capstone = "My game, version 3 (a copy of version 2): keep the score of every round in a list. Milestone 1: play rounds until the player types done; append each number of guesses to a list. Milestone 2: functions best(scores) and total(scores), written with loops. Milestone 3: show every round with its position, and remove the worst round."
+max_lines = 50
 
   [[level.skill]]
   id = "list_change"
@@ -186,20 +213,13 @@ max_lines = 40
   title = "total and biggest by hand"
   can_do = "I can find the total and the biggest number in a list with a loop."
   keywords = ["total", "biggest", "for"]
-  steps = ["predict", "modify", "make"]
+  steps = ["predict", "fix", "modify", "make"]
 
 [[level]]
 id = "L6"
-title = "Return values and menus"
-capstone = "Calculator with a menu: choose an operation, type two numbers, see the result, until you choose Quit."
-max_lines = 60
-
-  [[level.skill]]
-  id = "return_values"
-  title = "return"
-  can_do = "I can send a value back from a function with return."
-  keywords = ["return"]
-  steps = ["predict", "parsons", "fix", "modify", "make"]
+title = "Menus"
+capstone = "My game, version 4 (a copy of version 3): a menu. Milestone 1: the menu shows again until Quit. Milestone 2: choices Play and Scores, each a function. Milestone 3: choices Best and Clear scores. Milestone 4: a wrong choice or a word instead of a number gets a calm message, not a crash."
+max_lines = 70
 
   [[level.skill]]
   id = "menu_loop"
@@ -207,6 +227,13 @@ max_lines = 60
   can_do = "I can show a menu again and again until the user chooses Quit."
   keywords = ["while True", "menu", "break"]
   steps = ["predict", "parsons", "modify", "make"]
+
+  [[level.skill]]
+  id = "input_validation"
+  title = "checking what the user types"
+  can_do = "I can ask again until the user types something valid."
+  keywords = ["isdigit", "while", "input"]
+  steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
   id = "menu_functions"
@@ -218,35 +245,28 @@ max_lines = 60
 [[level]]
 id = "L7"
 title = "Text"
-capstone = "Word quiz: ask questions, check the answers and show the score at the end."
-max_lines = 60
+capstone = "Word quiz. Milestone 1: a list of questions and answers, ask each one. Milestone 2: accept answers in any case and with extra spaces. Milestone 3: give a hint (first letter and number of letters) after a wrong answer. Milestone 4: a menu to play or see the last score. Or, if he chooses: My game, next version, with player names and messages made with text methods."
+max_lines = 70
 
   [[level.skill]]
   id = "string_methods"
   title = "text methods"
   can_do = "I can change text with upper, lower, strip and split."
   keywords = ["upper", "lower", "strip", "split"]
-  steps = ["predict", "modify", "make"]
+  steps = ["predict", "fix", "modify", "make"]
 
   [[level.skill]]
-  id = "f_strings"
-  title = "f-strings"
-  can_do = "I can put values inside text with an f-string."
-  keywords = ["f\"...{x}...\""]
-  steps = ["predict", "modify", "make"]
-
-  [[level.skill]]
-  id = "input_validation"
-  title = "checking what the user types"
-  can_do = "I can ask again until the user types something valid."
-  keywords = ["isdigit", "while", "input"]
-  steps = ["predict", "parsons", "fix", "modify", "make"]
+  id = "string_loops"
+  title = "letters in a word"
+  can_do = "I can go through the letters of a word and use one letter by its position."
+  keywords = ["for letter in word", "word[0]", "len(word)"]
+  steps = ["predict", "fix", "modify", "make"]
 
 [[level]]
 id = "L8"
 title = "Grids (2D lists)"
-capstone = "Tic-tac-toe on a 3 by 3 grid for two players."
-max_lines = 80
+capstone = "Tic-tac-toe for two players. Milestone 1: make the 3 by 3 grid and a function that prints it. Milestone 2: players take turns and a taken square is refused. Milestone 3: a function that finds a winner in rows, columns and diagonals. Milestone 4: a draw, and play again from a menu. Or, if he chooses: My game, next version, played on a grid map, using rows, columns and diagonals."
+max_lines = 90
 
   [[level.skill]]
   id = "nested_lists"
@@ -272,8 +292,8 @@ max_lines = 80
 [[level]]
 id = "L9"
 title = "Dictionaries"
-capstone = "Text adventure: rooms are kept in a dictionary, and the player moves with a menu."
-max_lines = 80
+capstone = "Text adventure. Milestone 1: a dictionary from room name to its description. Milestone 2: a dictionary from room name to a list of the rooms you can go to; the player moves with a menu. Milestone 3: a dictionary from room name to a list of items; taken items go into the player's list. Milestone 4: a locked door that needs an item, and a way to win. Or, if he chooses: My game, next version, with places and items kept in dictionaries."
+max_lines = 100
 
   [[level.skill]]
   id = "dict_basics"
@@ -294,24 +314,24 @@ max_lines = 80
   title = "lists inside dictionaries"
   can_do = "I can keep a list inside a dictionary and use it."
   keywords = ["d[key][0]", "d[key].append"]
-  steps = ["predict", "parsons", "modify", "make"]
+  steps = ["predict", "fix", "modify", "make"]
 
 [[level]]
 id = "L10"
 title = "Bigger programs"
-capstone = "Hangman or battleship, planned as a list of functions first."
+capstone = "Hangman or battleship. Milestone 1: write the plan as a list of empty functions. Milestone 2: fill in and test the functions that do not ask the player anything. Milestone 3: the game loop. Milestone 4: the menu, play again and a score. Milestone 5: one feature of his own choice. Or, if he chooses: My game, version 1.0, planned the same way."
 max_lines = 150
 
   [[level.skill]]
   id = "plan_functions"
   title = "planning with functions"
   can_do = "I can plan a program as a list of functions before I write it."
-  keywords = ["plan", "def", "main"]
-  steps = ["parsons", "make"]
+  keywords = ["plan", "def", "main", "pass"]
+  steps = ["parsons", "modify", "make"]
 
   [[level.skill]]
   id = "test_functions"
   title = "testing each function"
   can_do = "I can test each function on its own before I join them."
   keywords = ["test", "print", "call"]
-  steps = ["modify", "make"]
+  steps = ["predict", "fix", "make"]
