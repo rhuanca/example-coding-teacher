@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block head %}{% if reviewing %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
-{% block title %}{% if needs_you %}({{ needs_you|length }}) {% endif %}Exercises{% endblock %}
+{% block title %}{% if needs_you or ask_on_own %}({{ needs_you|length + ask_on_own|length }}) {% endif %}Exercises{% endblock %}
 {% block heading %}Exercises{% endblock %}
 
 {% macro skill_options(blank) -%}
@@ -26,10 +26,13 @@
 {% block content %}
 <section class="card">
   <h2>Needs you</h2>
-  {% if needs_you %}
+  {% if needs_you or ask_on_own %}
     <ul class="plain">
     {% for e in needs_you %}
       <li><a href="/parent/exercise/{{ e.id }}">{{ e.title }}</a> — {{ step(e) }}</li>
+    {% endfor %}
+    {% for e in ask_on_own %}
+      <li><a href="/parent/exercise/{{ e.id }}">{{ e.title }}</a> — finished: did he solve it on his own?</li>
     {% endfor %}
     </ul>
   {% else %}
@@ -127,7 +130,7 @@
 <section class="card">
   {% if exercises %}
   <table>
-    <caption><h2>All exercises</h2><span class="small">Newest first</span></caption>
+    <caption><h2>Open exercises</h2><span class="small">Newest first. Finished ones are in <a href="/parent/history">History</a>.</span></caption>
     <thead><tr><th scope="col">Exercise</th><th scope="col">On the path</th><th scope="col">Assigned</th><th scope="col">Step</th></tr></thead>
     <tbody>
     {% for e in exercises %}
@@ -141,8 +144,8 @@
     </tbody>
   </table>
   {% else %}
-    <h2>All exercises</h2>
-    <p>No exercises yet.</p>
+    <h2>Open exercises</h2>
+    <p>No open exercises. Finished ones are in <a href="/parent/history">History</a>.</p>
   {% endif %}
 </section>
 {% endblock %}

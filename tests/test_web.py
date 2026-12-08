@@ -1,3 +1,4 @@
+import asyncio
 import re
 import time
 import unittest
@@ -468,6 +469,130 @@ class LadderWebTest(WebTestCase):
         kid_page = kid.get(page).text
         self.assertLess(kid_page.index("Good line 1."), kid_page.index("Change 1 of 1"))
         self.assertIn("Good line 1.", self.dad.get(f"/parent/exercise/{ex}").text)
+
+
+class ParentPagesTest(WebTestCase):
+    """Phase C: Plan, History, Progress and "solved on his own?"."""
+
+    def setUp(self):
+        super().setUp()
+        self.dad = self.login("dad")
+
+    def reviewed_make(self, skill_id="elif"):
+        ex = service.create_exercise(self.conn, "Grades", "Write it.", skill_id=skill_id)
+        service.kid_submit(self.conn, ex, "x = 1", None)
+        asyncio.run(service.run_review(self.conn, FakeReviewer(), ex, "m", 50, LADDER))
+        return ex
+
+    def test_menu_on_every_parent_page(self):
+        for url in ("/parent", "/parent/plan", "/parent/history", "/parent/progress"):
+            with self.subTest(url=url):
+                page = self.dad.get(url).text
+                for link in ('href="/parent/plan"', 'href="/parent/history"',
+                             'href="/parent/progress"'):
+                    self.assertIn(link, page)
+
+    def test_kid_cannot_open_the_parent_pages(self):
+        kid = self.login("kid")
+        for url in ("/parent/plan", "/parent/history", "/parent/progress"):
+            with self.subTest(url=url):
+                self.assertEqual(kid.get(url).status_code, 403)
+
+    def test_plan_shows_levels_skills_and_the_next_step(self):
+        page = self.dad.get("/parent/plan").text
+        self.assertIn("L1 Basics · now", page)
+        self.assertIn("I can choose between more than two cases with elif.", page)
+        self.assertIn("Next step: L1 Basics · print and input · Predict", page)
+        self.assertIn("[ ] Predict", page)
+
+    def test_mark_a_level_known_then_unmark_a_skill(self):
+        self.post(self.dad, "/parent/plan/mark", "/parent/plan", id="L1", mark="known")
+        page = self.dad.get("/parent/plan").text
+        self.assertIn("Marked L1 Basics as known.", page)
+        self.assertIn("L2 Decisions · now", page)
+        self.assertIn("Knows it (you marked it)", page)
+        self.post(self.dad, "/parent/plan/mark", "/parent/plan", id="variables", mark="none")
+        self.assertEqual(len(service.skill_marks(self.conn)[0]), 5)
+
+    def test_skip_to_make(self):
+        self.post(self.dad, "/parent/plan/mark", "/parent/plan", id="print_input",
+                  mark="skip_to_make")
+        self.assertIn("Next step: L1 Basics · print and input · Make it",
+                      self.dad.get("/parent/plan").text)
+
+    def test_bad_marks_are_refused(self):
+        for data in ({"id": "nine", "mark": "known"}, {"id": "elif", "mark": "maybe"}):
+            with self.subTest(data=data):
+                self.post(self.dad, "/parent/plan/mark", "/parent/plan", **data)
+                self.assertIn("Choose a skill or level", self.dad.get("/parent/plan").text)
+        self.assertEqual(service.skill_marks(self.conn), (set(), set()))
+
+    def test_marking_needs_csrf(self):
+        r = self.dad.post("/parent/plan/mark", data={"id": "L1", "mark": "known"})
+        self.assertEqual(r.status_code, 403)
+
+    def test_done_asks_on_his_own_prefilled(self):
+        ex = self.reviewed_make()
+        page = self.dad.get(f"/parent/exercise/{ex}").text
+        self.assertIn("Did he solve it on his own?", page)
+        self.assertIn('value="yes" checked', page)
+        self.post(self.dad, f"/parent/exercise/{ex}/done", f"/parent/exercise/{ex}", on_own="no")
+        exercise = service.get_exercise(self.conn, ex)
+        self.assertEqual((exercise.status, exercise.on_own), ("done", False))
+        self.assertIn('value="no" checked', self.dad.get(f"/parent/exercise/{ex}").text)
+
+    def test_done_without_an_answer_is_refused(self):
+        ex = self.reviewed_make()
+        self.post(self.dad, f"/parent/exercise/{ex}/done", f"/parent/exercise/{ex}")
+        self.assertEqual(service.get_exercise(self.conn, ex).status, "awaiting_parent")
+
+    def test_final_version_waits_on_home_until_answered(self):
+        ex = self.reviewed_make()
+        service.mark_done(self.conn, ex)  # as the kid's final version does
+        self.assertIn("finished: did he solve it on his own?", self.dad.get("/parent").text)
+        self.post(self.dad, f"/parent/exercise/{ex}/on-own", f"/parent/exercise/{ex}",
+                  on_own="yes")
+        self.assertTrue(service.get_exercise(self.conn, ex).on_own)
+        self.assertNotIn("did he solve it on his own?", self.dad.get("/parent").text)
+
+    def test_on_own_refused_where_not_asked(self):
+        ex = service.create_exercise(self.conn, "Pasted", "B")
+        self.post(self.dad, f"/parent/exercise/{ex}/on-own", f"/parent/exercise/{ex}",
+                  on_own="yes")
+        self.assertIn("does not ask", self.dad.get(f"/parent/exercise/{ex}").text)
+
+    def test_history_and_home_split_open_and_finished(self):
+        done = self.reviewed_make()
+        service.send_feedback(self.conn, done, ["Rename x.", ""], "Good.")
+        service.mark_done(self.conn, done)
+        service.set_on_own(self.conn, done, True)
+        open_ex = service.create_exercise(self.conn, "Still open", "B")
+        home = self.dad.get("/parent").text
+        self.assertIn(f'/parent/exercise/{open_ex}"', home)
+        self.assertNotIn(f'/parent/exercise/{done}"', home)
+        history = self.dad.get("/parent/history").text
+        self.assertIn(f'/parent/exercise/{done}"', history)
+        self.assertIn("<td>structure</td>", history)
+        self.assertIn("<td>yes</td>", history)
+        self.assertNotIn("Still open", history)
+
+    def test_progress_page(self):
+        ex = self.reviewed_make()
+        service.send_feedback(self.conn, ex, ["Rename x.", "Name it."])
+        service.mark_done(self.conn, ex)
+        service.set_on_own(self.conn, ex, True)
+        page = self.dad.get("/parent/progress").text
+        self.assertIn("On his own: 1 of 1", page)
+        self.assertIn('<meter id="own-L2" min="0" max="1" value="1">', page)
+        self.assertIn("<td>structure</td>", page)
+        self.assertIn("No reviews yet.", page)
+        self.assertIn("Week of", page)
+
+    def test_empty_pages(self):
+        self.assertIn("No finished exercises yet.", self.dad.get("/parent/history").text)
+        page = self.dad.get("/parent/progress").text
+        self.assertIn("No Make-it exercises finished yet.", page)
+        self.assertIn("No changes sent yet.", page)
 
 
 if __name__ == "__main__":

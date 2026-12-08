@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Plan{% endblock %}
+{% block heading %}Plan{% endblock %}
+
+{% macro mark_button(id, mark, text) -%}
+  <form method="post" action="/parent/plan/mark" class="inline">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="hidden" name="id" value="{{ id }}">
+    <input type="hidden" name="mark" value="{{ mark }}">
+    <button type="submit" class="quiet">{{ text }}</button>
+  </form>
+{%- endmacro %}
+
+{% block content %}
+<section class="card">
+  <p>Next step: {{ next_step }}</p>
+  <p class="small">A skill becomes "can do" after two Make-it exercises he solved on his own, on
+    different days. Then short reviews come after 2, 7 and 21 days, one a day at most.</p>
+</section>
+
+{% for level in ladder.levels %}
+<details class="card level" id="{{ level.id }}" {% if level == current %}open{% endif %}>
+  <summary>
+    <h2>{{ level.id }} {{ level.title }}{% if level == current %} · now{% endif %}</h2>
+    {% set ns = namespace(done=0) %}
+    {% for skill in level.skills %}{% if states[skill.id].status in (SkillStatus.KNOWN, SkillStatus.CAN_DO) %}{% set ns.done = ns.done + 1 %}{% endif %}{% endfor %}
+    <span class="small">{{ ns.done }} of {{ level.skills|length }} skills done</span>
+  </summary>
+  {% if level.capstone %}<p class="small">Project: {{ level.capstone }}</p>{% endif %}
+  <ul class="plain skills">
+  {% for skill in level.skills %}
+    {% set state = states[skill.id] %}
+    <li id="{{ skill.id }}">
+      <h3>{{ skill.title }} — {{ skill_labels[state.status] }}</h3>
+      <p>{{ skill.can_do }}</p>
+      {% if state.status != SkillStatus.KNOWN %}
+      <p class="small steps">
+        {% for kind in skill.steps %}{% if kind in state.steps_done %}[done]{% else %}[ ]{% endif %} {{ kind_labels[kind] }}{% if not loop.last %} · {% endif %}{% endfor %}
+      </p>
+      {% endif %}
+      {% if state.status == SkillStatus.CAN_DO %}
+      <p class="small">Can do since {{ state.can_do_on }}.
+        {% if state.next_review %}Next review: {{ state.next_review }}.{% else %}No more reviews.{% endif %}
+        {% if state.needs_practice %}<strong>The last review needed help.</strong>{% endif %}</p>
+      {% endif %}
+      {% if skill.id in known %}
+        {{ mark_button(skill.id, "none", "Unmark known") }}
+      {% elif skill.id in skip %}
+        {{ mark_button(skill.id, "none", "Undo skip to Make it") }}
+      {% else %}
+        {{ mark_button(skill.id, "known", "Mark known") }}
+        {% if state.status != SkillStatus.CAN_DO and skill.steps|length > 1 %}{{ mark_button(skill.id, "skip_to_make", "Skip to Make it") }}{% endif %}
+      {% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+  {{ mark_button(level.id, "known", "Mark the whole level known") }}
+</details>
+{% endfor %}
+{% endblock %}

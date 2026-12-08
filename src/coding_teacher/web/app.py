@@ -69,6 +69,24 @@ def when(utc_text: str | None) -> str:
     return f"{moment.day} {moment:%b, %H:%M}"
 
 
+SKILL_LABELS = {
+    curriculum.Status.KNOWN: "Knows it (you marked it)",
+    curriculum.Status.CAN_DO: "Can do it",
+    curriculum.Status.IN_PROGRESS: "Working on it",
+    curriculum.Status.NOT_STARTED: "Not started",
+}
+
+CATEGORY_LABELS = {
+    "logic": "logic (the code did not work)",
+    "structure": "structure",
+    "naming": "naming",
+    "formatting": "formatting",
+    "efficiency": "efficiency",
+}
+
+MARKS = {"known": "known", "skip_to_make": "skip_to_make", "none": None}
+
+
 def create_app(
     config: Config,
     conn: sqlite3.Connection,
@@ -90,7 +108,9 @@ def create_app(
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(labels=service.PARENT_LABELS, Status=Status, MAX_ROUNDS=MAX_ROUNDS,
                                  parent_name=config.parent_name, ladder=ladder,
-                                 kind_labels=curriculum.KIND_LABELS)
+                                 kind_labels=curriculum.KIND_LABELS,
+                                 SkillStatus=curriculum.Status, skill_labels=SKILL_LABELS,
+                                 category_labels=CATEGORY_LABELS)
     templates.env.filters["step_label"] = lambda item: curriculum.step_label(
         ladder, item.skill_id, item.kind, item.is_review)
     templates.env.filters["when"] = when
@@ -251,7 +271,8 @@ def create_app(
         exercises = service.list_exercises(conn)
         return render(
             request, "parent/home.html",
-            exercises=exercises,
+            exercises=[e for e in exercises if e.status is not Status.DONE],
+            ask_on_own=service.waiting_for_on_own(conn),
             needs_you=[e for e in exercises
                        if e.status in (Status.AWAITING_PARENT, Status.REVIEW_FAILED)],
             reviewing=any(e.status is Status.REVIEWING for e in exercises),
@@ -337,10 +358,15 @@ def create_app(
     @app.get("/parent/exercise/{exercise_id}")
     async def parent_exercise(request: Request, exercise_id: int, _: int = parent_only):
         exercise = exercise_or_404(exercise_id)
+        asks = service.asks_on_own(exercise)
         return render(
             request,
             "parent/exercise.html",
             exercise=exercise,
+            asks_on_own=asks,
+            # The radio buttons show his saved answer, or the guess before there is one.
+            on_own_guess=asks and (service.on_own_guess(conn, exercise)
+                                   if exercise.on_own is None else exercise.on_own),
             submissions=service.submissions_for(conn, exercise_id),
             review=service.latest_review(conn, exercise_id),
             feedback=service.feedback_for(conn, exercise_id),
@@ -372,16 +398,69 @@ def create_app(
         runner.start(exercise_id)
         return redirect(here, request, "A new review has started.")
 
-    @app.post("/parent/exercise/{exercise_id}/done", dependencies=parent_post)
-    async def parent_done(request: Request, exercise_id: int):
+    @app.post("/parent/exercise/{exercise_id}/done", dependencies=[parent_only])
+    async def parent_done(request: Request, exercise_id: int, form: FormData = form_dep):
         here = f"/parent/exercise/{exercise_id}"
-        exercise_or_404(exercise_id)
+        exercise = exercise_or_404(exercise_id)
+        on_own = str(form.get("on_own", ""))
+        if service.asks_on_own(exercise) and on_own not in ("yes", "no"):
+            return redirect(here, request, "Choose whether he solved it on his own.", "problem")
         try:
             service.mark_done(conn, exercise_id)
         except InvalidTransition:
             return redirect(here, request, "This exercise cannot be marked done at this step.",
                             "problem")
+        if service.asks_on_own(exercise):
+            service.set_on_own(conn, exercise_id, on_own == "yes")
         return redirect(here, request, "Marked as done.")
+
+    @app.post("/parent/exercise/{exercise_id}/on-own", dependencies=[parent_only])
+    async def parent_on_own(request: Request, exercise_id: int, form: FormData = form_dep):
+        here = f"/parent/exercise/{exercise_id}"
+        exercise_or_404(exercise_id)
+        answer = str(form.get("on_own", ""))
+        if answer not in ("yes", "no"):
+            return redirect(here, request, "Choose yes or no.", "problem")
+        try:
+            service.set_on_own(conn, exercise_id, answer == "yes")
+        except ValueError as e:
+            return redirect(here, request, str(e), "problem")
+        return redirect(here, request, "Saved: solved on his own." if answer == "yes"
+                        else "Saved: solved with help.")
+
+    # ---------- parent: plan, history, progress ----------
+
+    @app.get("/parent/plan")
+    async def parent_plan(request: Request, _: int = parent_only):
+        states = service.skill_states(conn, ladder)
+        known, skip = service.skill_marks(conn)
+        current = curriculum.current_level(ladder, states)
+        return render(request, "parent/plan.html", states=states, known=known, skip=skip,
+                      current=current, next_step=next_step_text())
+
+    @app.post("/parent/plan/mark", dependencies=[parent_only])
+    async def parent_mark(request: Request, form: FormData = form_dep):
+        given = str(form.get("id", ""))
+        mark = str(form.get("mark", ""))
+        level = ladder.level(given)
+        skill_ids = [s.id for s in level.skills] if level else [given]
+        if mark not in MARKS or (level is None and ladder.skill(given) is None):
+            return redirect("/parent/plan", request, "Choose a skill or level on the plan.",
+                            "problem")
+        service.mark_skills(conn, ladder, skill_ids, MARKS[mark])
+        name = f"{level.id} {level.title}" if level else ladder.skill(given).title
+        text = {"known": f"Marked {name} as known.",
+                "skip_to_make": f"{name}: the next exercise is Make it.",
+                "none": f"Removed the mark on {name}."}[mark]
+        return redirect(f"/parent/plan#{given}", request, text)
+
+    @app.get("/parent/history")
+    async def parent_history(request: Request, _: int = parent_only):
+        return render(request, "parent/history.html", rows=service.history(conn))
+
+    @app.get("/parent/progress")
+    async def parent_progress(request: Request, _: int = parent_only):
+        return render(request, "parent/progress.html", progress=service.progress(conn, ladder))
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

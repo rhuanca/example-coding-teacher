@@ -2,6 +2,16 @@
 {% block head %}{% if exercise.status == Status.REVIEWING %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
 {% block title %}{{ exercise.title }}{% endblock %}
 {% block heading %}{{ exercise.title }}{% endblock %}
+{% macro on_own_choice() %}
+  <fieldset class="choice">
+    <legend>Did he solve it on his own?</legend>
+    <label><input type="radio" name="on_own" value="yes" {% if on_own_guess %}checked{% endif %}> Yes, on his own</label>
+    <label><input type="radio" name="on_own" value="no" {% if not on_own_guess %}checked{% endif %}> No, he needed help</label>
+    <p class="small">Pre-filled: yes when it needed at most one review round and no change about logic.
+      Two Make-it exercises on his own, on different days, make a skill "can do".</p>
+  </fieldset>
+{% endmacro %}
+
 {% block content %}
 <p class="small">{{ labels[exercise.status] }}{% if exercise.round and exercise.round <= MAX_ROUNDS %} · round {{ exercise.round }} of {{ MAX_ROUNDS }}{% endif %}</p>
 {% if exercise.skill_id %}<p class="small">{{ exercise|step_label }}</p>{% endif %}
@@ -97,10 +107,27 @@
     <summary>Mark as done…</summary>
     <form method="post" action="/parent/exercise/{{ exercise.id }}/done">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {% if asks_on_own %}{{ on_own_choice() }}{% endif %}
       <p class="small">The kid sees "Finished. Well done." and cannot send more code. This cannot be undone.</p>
       <button type="submit">Yes, mark as done</button>
     </form>
   </details>
+</section>
+{% endif %}
+
+{% if asks_on_own and exercise.status == Status.DONE %}
+<section class="card" id="on-own">
+  <h2>Solved on his own?</h2>
+  {% if exercise.on_own is none %}
+    <p>He finished it. Your answer moves him along the path.</p>
+  {% else %}
+    <p>Your answer: {% if exercise.on_own %}yes, on his own{% else %}no, he needed help{% endif %}. You can change it.</p>
+  {% endif %}
+  <form method="post" action="/parent/exercise/{{ exercise.id }}/on-own">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {{ on_own_choice() }}
+    <button type="submit" class="primary">Save</button>
+  </form>
 </section>
 {% endif %}
 

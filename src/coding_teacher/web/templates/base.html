@@ -15,7 +15,10 @@
       <a class="home" href="/kid">Today</a>
       <a id="badge" class="badge" href="/kid" aria-live="polite"></a>
     {% elif role == "parent" %}
-      <a class="home" href="/parent">Exercises</a>
+      <a class="home" href="/parent">Home</a>
+      <a href="/parent/plan">Plan</a>
+      <a href="/parent/history">History</a>
+      <a href="/parent/progress">Progress</a>
     {% else %}
       <span class="home">Coding practice</span>
     {% endif %}

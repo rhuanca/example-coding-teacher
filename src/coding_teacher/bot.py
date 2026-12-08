@@ -62,10 +62,11 @@ def telegram_bot(token: str) -> ExtBot:
 class Press:
     """What a button press asks for. Encoded in the button's callback data."""
 
-    action: str  # send | edit | drop | again | done | done_yes | draft_add | draft_drop
+    action: str  # send | edit | drop | again | done | done_yes | done_own | own |
+    #              draft_add | draft_drop
     exercise_id: int  # for draft_add and draft_drop: the draft's id
     review_id: int
-    n: int = 0  # for edit and drop: 0 the first line, 1 or 2 a change
+    n: int = 0  # edit and drop: 0 the first line, 1 or 2 a change; done_own and own: 1 yes, 0 no
 
     def data(self) -> str:
         return f"{self.action}:{self.exercise_id}:{self.review_id}:{self.n}"
@@ -257,9 +258,26 @@ class ParentBot:
         elif exercise.status is Status.DONE:
             async with typing(self.bot, self.chat_id):
                 await self._send_code(exercise, "Final code")
-                await self.bot.send_message(
-                    self.chat_id,
-                    f"{exercise.title}: the kid sent the final version. The exercise is finished.")
+                text = f"{exercise.title}: the kid sent the final version. The exercise is finished."
+                markup = None
+                if service.asks_on_own(exercise):
+                    text += "\n\nDid he solve it on his own?"
+                    markup = self._on_own_buttons(exercise, "own", 0)
+                await self.bot.send_message(self.chat_id, text, reply_markup=markup)
+
+    def _on_own_buttons(self, exercise: service.Exercise, action: str,
+                        review_id: int) -> InlineKeyboardMarkup:
+        """Yes / No, with the pre-filled answer marked "(suggested)"."""
+        guess = service.on_own_guess(self.conn, exercise)
+        prefix = "Done: " if action == "done_own" else ""
+        yes = f"{prefix}on his own" + (" (suggested)" if guess else "")
+        no = f"{prefix}he needed help" + ("" if guess else " (suggested)")
+        return InlineKeyboardMarkup([[
+            InlineKeyboardButton(yes[0].upper() + yes[1:], callback_data=Press(
+                action, exercise.id, review_id, 1).data()),
+            InlineKeyboardButton(no[0].upper() + no[1:], callback_data=Press(
+                action, exercise.id, review_id, 0).data()),
+        ]])
 
     def _label(self, item) -> str:
         return curriculum.step_label(self.runner.ladder, item.skill_id, item.kind,
@@ -395,6 +413,8 @@ class ParentBot:
             "again": self._press_again,
             "done": self._press_done,
             "done_yes": self._press_done_yes,
+            "done_own": self._press_done_yes,
+            "own": self._press_own,
             "draft_add": self._press_draft_add,
             "draft_drop": self._press_draft_drop,
         }
@@ -484,23 +504,44 @@ class ParentBot:
         if exercise is None:
             return
         await query.answer()
-        await self.bot.send_message(
-            self.chat_id,
-            f'Mark {exercise.title} as done? The kid sees "Finished. Well done." and cannot '
-            "send more code. This cannot be undone.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+        text = (f'Mark {exercise.title} as done? The kid sees "Finished. Well done." and cannot '
+                "send more code. This cannot be undone.")
+        if service.asks_on_own(exercise):
+            markup = self._on_own_buttons(exercise, "done_own", press.review_id)
+            text += "\n\nDid he solve it on his own?"
+        else:
+            markup = InlineKeyboardMarkup([[InlineKeyboardButton(
                 "Yes, mark as done", callback_data=Press("done_yes", exercise.id,
-                                                         press.review_id).data())]]),
-        )
+                                                         press.review_id).data())]])
+        await self.bot.send_message(self.chat_id, text, reply_markup=markup)
 
     async def _press_done_yes(self, query, press: Press) -> None:
         exercise = await self._open_or_explain(query, press, Status.AWAITING_PARENT,
                                                Status.REVIEW_FAILED, Status.FEEDBACK_SENT)
         if exercise is None:
             return
+        if service.asks_on_own(exercise) and press.action != "done_own":
+            await query.answer("This button does not work any more.")
+            return
         service.mark_done(self.conn, exercise.id)
+        text = f"Marked as done: {exercise.title}"
+        if press.action == "done_own":
+            service.set_on_own(self.conn, exercise.id, press.n == 1)
+            text += " (on his own)" if press.n == 1 else " (he needed help)"
         await query.answer("Marked as done.")
-        await query.edit_message_text(f"Marked as done: {exercise.title}")
+        await query.edit_message_text(text)
+
+    async def _press_own(self, query, press: Press) -> None:
+        try:
+            service.set_on_own(self.conn, press.exercise_id, press.n == 1)
+        except (ValueError, service.NotFound):
+            await query.answer("This button does not work any more.")
+            return
+        exercise = service.get_exercise(self.conn, press.exercise_id)
+        await query.answer("Saved.")
+        await query.edit_message_text(
+            f"{exercise.title}: {'solved on his own' if press.n == 1 else 'he needed help'}. "
+            "You can change it on the exercise page.")
 
     async def _press_draft_add(self, query, press: Press) -> None:
         try:

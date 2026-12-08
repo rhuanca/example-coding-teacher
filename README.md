@@ -82,6 +82,20 @@ uv run teacher mark-known L1
 uv run teacher mark-known --undo elif   # remove a mark
 ```
 
+You can also mark skills on the **Plan** page. The parent menu has:
+
+- **Plan**: each level and skill (not started, working on it, can do it,
+  knows it), the next step, and buttons to mark a skill known or skip to
+  Make it.
+- **History**: finished exercises, with review rounds, the kinds of change
+  sent, and whether he solved it on his own.
+- **Progress**: "on his own" per level, the kinds of change that come back
+  often, how spaced reviews went, and exercises per week.
+
+When a Make-it exercise or a review finishes, you answer "Did he solve it on
+his own?" (pre-filled; also asked in Telegram). Two Make-its on his own, on
+different days, make a skill "can do".
+
 ## Telegram (optional)
 
 The bot sends the parent each review when it is ready (the kid's code as a

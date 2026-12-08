@@ -106,3 +106,15 @@ form.draft button + button { margin-left: 0.6rem; }
 .actions form { margin-bottom: 0.5rem; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Parent: plan, history, progress */
+.top nav a { white-space: nowrap; }
+form.inline { display: inline-block; margin: 0 0.5rem 0.5rem 0; }
+details.level > summary h2 { display: inline; }
+ul.skills > li { border-top: 1px solid var(--field); padding: 0.75rem 0; }
+ul.skills h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+.steps { font-family: ui-monospace, Menlo, Consolas, monospace; }
+meter { display: block; width: 100%; max-width: 24rem; height: 1.2rem; }
+fieldset.choice { border: 1px solid var(--field); border-radius: 0.5rem; margin: 1rem 0; }
+fieldset.choice label { font-weight: normal; }
+fieldset.choice input { width: auto; margin-right: 0.5rem; }

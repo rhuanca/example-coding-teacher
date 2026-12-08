@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Progress{% endblock %}
+{% block heading %}Progress{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Doing it on his own</h2>
+  <p class="small">Make-it exercises per level (reviews not counted). Growth shows as more "on his own" and fewer review rounds.</p>
+  {% for g in progress.growth %}
+    <h3>{{ g.level.id }} {{ g.level.title }}</h3>
+    <p>
+      <label for="own-{{ g.level.id }}">On his own: {{ g.on_own }} of {{ g.makes }}{% if g.answered < g.makes %} ({{ g.makes - g.answered }} not answered yet){% endif %}</label>
+      <meter id="own-{{ g.level.id }}" min="0" max="{{ g.makes }}" value="{{ g.on_own }}">{{ g.on_own }} of {{ g.makes }}</meter>
+    </p>
+    <p class="small">Review rounds per exercise: {{ "%.1f"|format(g.average_rounds) }} on average.</p>
+  {% else %}
+    <p>No Make-it exercises finished yet.</p>
+  {% endfor %}
+</section>
+
+<section class="card">
+  <h2>Changes he was asked for</h2>
+  {% if progress.mistakes %}
+  <table>
+    <thead><tr><th scope="col">Kind of change</th><th scope="col">Last 30 days</th><th scope="col">Earlier</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {% for m in progress.mistakes %}
+      <tr>
+        <td>{{ category_labels.get(m.category, m.category) }}</td>
+        <td>{{ m.recent }}</td>
+        <td>{{ m.earlier }}</td>
+        <td>{% if m.recurring %}<strong>Comes back often</strong>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small">Counts the changes you sent, not every change the AI suggested. "Comes back often": 3 or more in the last 30 days.</p>
+  {% else %}
+  <p>No changes sent yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Reviews: does it stick?</h2>
+  {% if progress.reviews %}
+  <ul class="plain">
+    {% for row in progress.reviews %}
+    <li>{{ row.done_on }} · {{ row.exercise|step_label }} ·
+      {% if row.exercise.on_own is none %}not answered yet{% elif row.exercise.on_own %}on his own{% else %}needed help{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>No reviews yet. They start after he can do a skill.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Exercises finished per week</h2>
+  {% set most = [progress.weeks|map(attribute=1)|max, 1]|max %}
+  {% for monday, count in progress.weeks %}
+    <p>
+      <label for="week-{{ loop.index }}">Week of {{ monday }}: {{ count }}</label>
+      <meter id="week-{{ loop.index }}" min="0" max="{{ most }}" value="{{ count }}">{{ count }}</meter>
+    </p>
+  {% endfor %}
+</section>
+{% endblock %}

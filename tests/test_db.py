@@ -45,12 +45,26 @@ class InitDbTest(unittest.TestCase):
                           "VALUES ('D', 'B', 'N', 'm')")
         self.conn.commit()
         db.init_db(self.conn)
-        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], db.SCHEMA_VERSION)
         old = self.conn.execute("SELECT title, status, skill_id, kind, is_review, note, task_json, "
                                 "on_own FROM exercises").fetchone()
         self.assertEqual(tuple(old), ("Old", "done", None, "make", 0, "", None, None))
         draft = self.conn.execute("SELECT note, kind, skill_id FROM exercise_drafts").fetchone()
         self.assertEqual(tuple(draft), ("N", "make", None))
+
+    def test_upgrades_a_version_3_database_and_keeps_its_messages(self):
+        from importlib.resources import files
+
+        for name in ("schema.sql", "schema_2.sql", "schema_3.sql"):
+            self.conn.executescript(files("coding_teacher").joinpath(name).read_text())
+        self.conn.execute("INSERT INTO exercises (title, body_md, source) VALUES ('T', 'B', 'ai')")
+        self.conn.execute("INSERT INTO feedback (exercise_id, round, message_to_kid, parent_action) "
+                          "VALUES (1, 1, '[\"Rename x.\"]', 'approved')")
+        self.conn.commit()
+        db.init_db(self.conn)
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], 4)
+        row = self.conn.execute("SELECT message_to_kid, categories FROM feedback").fetchone()
+        self.assertEqual(tuple(row), ('["Rename x."]', None))
 
     def test_kind_and_marks_are_checked(self):
         db.init_db(self.conn)

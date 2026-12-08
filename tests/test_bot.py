@@ -434,6 +434,53 @@ class ButtonTest(BotTestCase):
         self.assertIn("does not work", query.answers[-1])
 
 
+class OnOwnTest(BotTestCase):
+    """Phase C: finishing a Make-it asks "solved on his own?"."""
+
+    def setUp(self):
+        super().setUp()
+        self.ex = service.create_exercise(self.conn, "Grades", "Write it.", skill_id="elif")
+
+    async def test_mark_done_asks_with_the_guess_marked(self):
+        await self.kid_sends()
+        await self.press("done")
+        self.assertIn("Did he solve it on his own?", self.telegram.messages()[-1])
+        self.assertEqual(labels(self.telegram.last_markup()),
+                         ["Done: on his own (suggested)", "Done: he needed help"])
+        query = await self.press("done_own", n=0)
+        exercise = service.get_exercise(self.conn, self.ex)
+        self.assertEqual((exercise.status, exercise.on_own), (Status.DONE, False))
+        self.assertEqual(query.edited_text, "Marked as done: Grades (he needed help)")
+
+    async def test_the_plain_done_button_does_not_skip_the_question(self):
+        await self.kid_sends()
+        query = await self.press("done_yes")
+        self.assertIn("does not work", query.answers[-1])
+        self.assertEqual(self.status(), Status.AWAITING_PARENT)
+
+    async def test_final_version_asks(self):
+        await self.kid_sends()
+        service.send_feedback(self.conn, self.ex, ["a"])
+        await self.kid_sends("round 2")
+        service.send_feedback(self.conn, self.ex, ["b"])
+        service.kid_submit(self.conn, self.ex, "final", None)
+        self.runner.changed(self.ex)
+        await self.drain()
+        self.assertIn("Did he solve it on his own?", self.telegram.messages()[-1])
+        self.assertEqual(labels(self.telegram.last_markup()),
+                         ["On his own", "He needed help (suggested)"])
+        query = FakeQuery(Press("own", self.ex, 0, 1).data(), "", self.telegram)
+        await self.bot.on_button(update(query=query), None)
+        self.assertTrue(service.get_exercise(self.conn, self.ex).on_own)
+        self.assertIn("solved on his own", query.edited_text)
+
+    async def test_own_button_on_an_open_exercise_does_nothing(self):
+        query = FakeQuery(Press("own", self.ex, 0, 1).data(), "", self.telegram)
+        await self.bot.on_button(update(query=query), None)
+        self.assertIn("does not work", query.answers[-1])
+        self.assertIsNone(service.get_exercise(self.conn, self.ex).on_own)
+
+
 class StrangerTest(BotTestCase):
     async def asyncSetUp(self):
         await self.kid_sends()

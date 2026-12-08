@@ -8,7 +8,7 @@ import json
 import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from importlib.resources import files
 
 from coding_teacher import core, curriculum
@@ -64,6 +64,8 @@ class Exercise:
     note: str = ""  # for the parent
     code: str = ""  # the program that comes with it (predict, parsons, fix, modify)
     answer: str = ""  # what it prints (predict), or the bug (fix): never shown to the kid
+    on_own: bool | None = None  # the parent's "solved on his own?" (None: not asked/answered)
+    done_at: str | None = None  # UTC text, as SQLite stores it
 
 
 @dataclass(frozen=True)
@@ -117,7 +119,7 @@ def load_ladder() -> curriculum.Ladder:
 
 
 _EXERCISE_COLUMNS = ("id, title, body_md, status, round, assigned_on, skill_id, kind, "
-                     "is_review, note, task_json")
+                     "is_review, note, task_json, on_own, done_at")
 
 
 def get_exercise(conn: sqlite3.Connection, exercise_id: int) -> Exercise:
@@ -323,14 +325,20 @@ def _task_json(code: str, answer: str) -> str | None:
 def send_feedback(conn: sqlite3.Connection, exercise_id: int, changes: list[str],
                   praise: str = "") -> None:
     """Send the parent's message to the kid: the praise line, then the changes.
-    Empty changes are dropped; a message may be only praise."""
+
+    `changes` are in the order of the review's suggestions (one slot each, "" for a
+    dropped one), so each sent change keeps its category. Empty changes are
+    dropped; a message may be only praise."""
+    review = latest_review(conn, exercise_id)
+    suggestions = review.suggestions if review else []
+    categories = [suggestions[i]["category"] if i < len(suggestions) else "own"
+                  for i, c in enumerate(changes) if c.strip()]
     changes = [c.strip() for c in changes if c.strip()]
     praise = praise.strip()
     if not changes and not praise:
         raise ValueError("Write the first line or at least one change for the kid.")
     exercise = get_exercise(conn, exercise_id)
-    review = latest_review(conn, exercise_id)
-    drafts = [s["draft_for_kid"].strip() for s in review.suggestions] if review else []
+    drafts = [s["draft_for_kid"].strip() for s in suggestions]
     ai_praise = review.praise.strip() if review else ""
     if changes == drafts and praise == ai_praise:
         action = "approved"
@@ -342,9 +350,9 @@ def send_feedback(conn: sqlite3.Connection, exercise_id: int, changes: list[str]
         _move(conn, exercise, Event.PARENT_SEND_FEEDBACK)
         conn.execute(
             "INSERT INTO feedback (exercise_id, review_id, round, message_to_kid, parent_action, "
-            "praise) VALUES (?, ?, ?, ?, ?, ?)",
+            "praise, categories) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (exercise_id, review.id if review else None, exercise.round, json.dumps(changes), action,
-             praise),
+             praise, json.dumps(categories)),
         )
 
 
@@ -573,6 +581,148 @@ def exercises_needing_review(conn: sqlite3.Connection) -> list[int]:
     return [r[0] for r in conn.execute("SELECT id FROM exercises WHERE status = 'reviewing'")]
 
 
+# ---------- "solved on his own?", history and progress (parent pages) ----------
+
+RECENT_DAYS = 30  # "recurring mistakes": the last 30 days against earlier
+RECURRING = 3  # a kind of change sent this often recently is flagged
+WEEKS_SHOWN = 8
+
+
+def asks_on_own(exercise: Exercise) -> bool:
+    """Does finishing this exercise ask "solved on his own?" Makes and reviews on the
+    ladder do: the answer decides can-do and the next review."""
+    return exercise.skill_id is not None and (exercise.kind == "make" or exercise.is_review)
+
+
+def sent_categories(conn: sqlite3.Connection, exercise_id: int) -> list[str]:
+    """The kinds of change sent to the kid for this exercise, in order."""
+    rows = conn.execute("SELECT categories FROM feedback WHERE exercise_id = ? ORDER BY id",
+                        (exercise_id,))
+    return [c for (text,) in rows if text for c in json.loads(text)]
+
+
+def reviewed_rounds(exercise: Exercise) -> int:
+    """How many of his versions were reviewed (the final version is not)."""
+    return min(exercise.round, core.MAX_ROUNDS)
+
+
+def on_own_guess(conn: sqlite3.Connection, exercise: Exercise) -> bool:
+    """The pre-filled answer: yes if it needed at most one review round and no
+    change about logic (code that did not work) was sent."""
+    return reviewed_rounds(exercise) <= 1 and "logic" not in sent_categories(conn, exercise.id)
+
+
+def set_on_own(conn: sqlite3.Connection, exercise_id: int, on_own: bool) -> None:
+    """The parent's answer (it can be changed later). Raises ValueError if the
+    exercise is not finished or does not ask."""
+    exercise = get_exercise(conn, exercise_id)
+    if exercise.status is not Status.DONE or not asks_on_own(exercise):
+        raise ValueError("This exercise does not ask whether he solved it on his own.")
+    with conn:
+        conn.execute("UPDATE exercises SET on_own = ? WHERE id = ?", (int(on_own), exercise_id))
+
+
+def waiting_for_on_own(conn: sqlite3.Connection) -> list[Exercise]:
+    """Finished exercises whose "solved on his own?" is not answered yet, oldest first."""
+    rows = conn.execute(
+        f"SELECT {_EXERCISE_COLUMNS} FROM exercises "  # noqa: S608 (fixed text)
+        "WHERE status = 'done' AND on_own IS NULL AND skill_id IS NOT NULL "
+        "AND (kind = 'make' OR is_review = 1) ORDER BY done_at, id"
+    ).fetchall()
+    return [_exercise(r) for r in rows]
+
+
+def _local_day(utc_text: str) -> date:
+    return datetime.fromisoformat(utc_text).replace(tzinfo=UTC).astimezone().date()
+
+
+@dataclass(frozen=True)
+class HistoryRow:
+    exercise: Exercise
+    done_on: date
+    rounds: int  # reviewed rounds
+    categories: list[str]  # kinds of change sent
+
+
+def history(conn: sqlite3.Connection) -> list[HistoryRow]:
+    """Finished exercises, newest first."""
+    rows = conn.execute(
+        f"SELECT {_EXERCISE_COLUMNS} FROM exercises "  # noqa: S608 (fixed text)
+        "WHERE status = 'done' AND done_at IS NOT NULL ORDER BY done_at DESC, id DESC"
+    ).fetchall()
+    exercises = [_exercise(r) for r in rows]
+    return [HistoryRow(e, _local_day(e.done_at), reviewed_rounds(e), sent_categories(conn, e.id))
+            for e in exercises]
+
+
+@dataclass(frozen=True)
+class LevelGrowth:
+    """Make exercises in one level (reviews not counted)."""
+
+    level: curriculum.Level
+    makes: int
+    answered: int  # with a "solved on his own?" answer
+    on_own: int
+    rounds: int  # reviewed rounds, all makes together
+
+    @property
+    def average_rounds(self) -> float:
+        return self.rounds / self.makes
+
+
+@dataclass(frozen=True)
+class MistakeCount:
+    category: str
+    recent: int  # in the last RECENT_DAYS days
+    earlier: int
+
+    @property
+    def recurring(self) -> bool:
+        return self.recent >= RECURRING
+
+
+@dataclass(frozen=True)
+class Progress:
+    growth: list[LevelGrowth]  # ladder order, levels with makes only
+    mistakes: list[MistakeCount]  # most recent first
+    reviews: list[HistoryRow]  # spaced reviews, newest first
+    weeks: list[tuple[date, int]]  # (Monday, exercises finished), oldest first
+
+
+def progress(conn: sqlite3.Connection, ladder: curriculum.Ladder,
+             today: date | None = None) -> Progress:
+    today = today or local_today()
+    done = history(conn)
+
+    growth = []
+    for level in ladder.levels:
+        ids = {s.id for s in level.skills}
+        makes = [h for h in done if h.exercise.skill_id in ids and h.exercise.kind == "make"
+                 and not h.exercise.is_review]
+        if makes:
+            growth.append(LevelGrowth(
+                level, len(makes), sum(h.exercise.on_own is not None for h in makes),
+                sum(h.exercise.on_own is True for h in makes), sum(h.rounds for h in makes)))
+
+    since = today - timedelta(days=RECENT_DAYS)
+    counts: dict[str, list[int]] = {}
+    for sent_at, text in conn.execute(
+            "SELECT sent_at, categories FROM feedback WHERE categories IS NOT NULL"):
+        recent = _local_day(sent_at) > since
+        for category in json.loads(text):
+            if category != "own":
+                counts.setdefault(category, [0, 0])[0 if recent else 1] += 1
+    mistakes = sorted((MistakeCount(c, r, e) for c, (r, e) in counts.items()),
+                      key=lambda m: (-m.recent, -m.earlier, m.category))
+
+    this_monday = today - timedelta(days=today.weekday())
+    mondays = [this_monday - timedelta(weeks=n) for n in range(WEEKS_SHOWN - 1, -1, -1)]
+    weeks = [(monday, sum(monday <= h.done_on < monday + timedelta(weeks=1) for h in done))
+             for monday in mondays]
+    reviews = [h for h in done if h.exercise.is_review]
+    return Progress(growth, mistakes, reviews, weeks)
+
+
 # ---------- helpers ----------
 
 
@@ -603,7 +753,7 @@ def _exercise(row: sqlite3.Row) -> Exercise:
     return Exercise(
         row["id"], row["title"], row["body_md"], Status(row["status"]), row["round"],
         row["assigned_on"], row["skill_id"], row["kind"], bool(row["is_review"]), row["note"],
-        *_task(row),
+        *_task(row), None if row["on_own"] is None else bool(row["on_own"]), row["done_at"],
     )
 
 

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block heading %}History{% endblock %}
+{% block content %}
+<section class="card">
+  {% if rows %}
+  <table>
+    <caption><h2>Finished exercises</h2><span class="small">Newest first</span></caption>
+    <thead><tr><th scope="col">Finished</th><th scope="col">Exercise</th><th scope="col">On the path</th>
+      <th scope="col">Review rounds</th><th scope="col">Changes sent</th><th scope="col">On his own</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      {% set e = row.exercise %}
+      <tr>
+        <td>{{ row.done_on }}</td>
+        <td><a href="/parent/exercise/{{ e.id }}">{{ e.title }}</a></td>
+        <td>{{ e|step_label }}</td>
+        <td>{{ row.rounds }}</td>
+        <td>{% if row.categories %}{{ row.categories|join(", ") }}{% else %}none{% endif %}</td>
+        <td>{% if e.on_own is none %}{% if e.skill_id and (e.kind == "make" or e.is_review) %}<a href="/parent/exercise/{{ e.id }}#on-own">answer</a>{% else %}—{% endif %}{% elif e.on_own %}yes{% else %}no{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No finished exercises yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
