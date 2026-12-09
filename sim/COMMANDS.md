@@ -7314,3 +7314,369 @@ Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
 EOF
 git log --oneline -1; git status --short; grep -n "^#" DEPLOY.md
 ```
+
+## 2026-12-09 07:58:46 — Download Google's public Chrome policy list
+
+```bash
+mkdir -p /tmp/claude-1001/s/603701673153/scratchpad/policies && cd /tmp/claude-1001/s/603701673153/scratchpad/policies && curl -sSL -o chrome.json https://chromeenterprise.google/static/json/policy_templates_en-US.json; ls -la; python3 -I - <<'EOF'
+import json
+d=json.load(open("/tmp/claude-1001/s/603701673153/scratchpad/policies/chrome.json"))
+print(type(d), list(d)[:10] if isinstance(d,dict) else len(d))
+EOF
+```
+
+## 2026-12-09 07:58:52 — Find Chrome's GenAI policies and their off values
+
+```bash
+python3 -I - <<'EOF'
+import json,re
+d=json.load(open("/tmp/claude-1001/s/603701673153/scratchpad/policies/chrome.json"))
+defs=d["policy_definitions"]
+print(len(defs))
+groups=[p for p in defs if p.get("type")=="group" and re.search(r"genai|gemini|ai", p["name"], re.I)]
+for g in groups: print("GROUP", g["name"], g.get("policies"))
+for p in defs:
+    if p.get("type")=="group": continue
+    n=p["name"]
+    if re.search(r"GenAi|Gemini|AIMode|HelpMeWrite|HistorySearch|TabCompare|DevToolsGenAi|Glic|Lens|AutofillPredictionSettings|TabOrganizer|CreateThemes|Compose", n):
+        items=[(i.get("value"), i.get("caption")) for i in p.get("items",[])]
+        print("\n==", n, "| supported:", p.get("supported_on"), "| deprecated:", p.get("deprecated"))
+        print("  caption:", p.get("caption"))
+        print("  items:", items)
+EOF
+```
+
+## 2026-12-09 07:58:58 — Read GenAiDefaultSettings and the other GenAI policies
+
+```bash
+python3 -I - <<'EOF'
+import json,re
+d=json.load(open("/tmp/claude-1001/s/603701673153/scratchpad/policies/chrome.json"))
+defs={p["name"]:p for p in d["policy_definitions"]}
+print(re.sub(r"\s+"," ",defs["GenAiDefaultSettings"]["desc"])[:2500])
+for n in ['ThirdPartyAiChatSettings','HelpMeReadSettings','GenAILocalFoundationalModelSettings','SearchContentSharingSettings','GenAISmartGroupingSettings','FindsSettings','ChromeSuggestionsSettings','SmartTabSharingSettings','TryOnYouSettings','VoiceTypingSettings','EnterprisePublishedSkills','GenAIInlineImageSettings']:
+    p=defs[n]
+    print("\n==",n,"|",p.get("supported_on"),"| dep:",p.get("deprecated"),"|",p.get("caption"))
+    print("  items:",[(i.get("value"),i.get("caption")) for i in p.get("items",[])])
+EOF
+```
+
+## 2026-12-09 07:59:11 — Confirm Chrome block policies; fetch Mozilla admin docs index
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad/policies && python3 -I - <<'EOF'
+import json,re
+d=json.load(open("/tmp/claude-1001/s/603701673153/scratchpad/policies/chrome.json"))
+defs={p["name"]:p for p in d["policy_definitions"]}
+for n in ["URLBlocklist","ExtensionInstallBlocklist","DeveloperToolsAvailability"]:
+    p=defs[n]; print("==",n,p.get("supported_on"),p.get("deprecated"),"|",p.get("caption"),"|",[(i.get("value"),i.get("caption")) for i in p.get("items",[])])
+EOF
+curl -sSL -o ff-index.html https://firefox-admin-docs.mozilla.org/ ; ls -la ff-index.html; grep -o 'href="[^"]*"' ff-index.html | grep -i -E "polic|ai|generative|website|extension" | sort -u | head -30
+```
+
+## 2026-12-09 07:59:14 — Find the AI and site-filter policy pages in Mozilla docs
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad/policies && curl -sSL -o ff-policies.html https://firefox-admin-docs.mozilla.org/reference/policies/ && grep -o 'href="[^"]*"' ff-policies.html | grep -i -E "aicontrols|generativeai|websitefilter|extensionsettings|policies-json|policies.json|about" | sort -u | head; grep -o 'href="/[^"]*"' ff-policies.html | sort -u | wc -l
+```
+
+## 2026-12-09 07:59:19 — Read Mozilla's AIControls, GenerativeAI, WebsiteFilter pages
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad/policies && for n in aicontrols generativeai websitefilter extensionsettings; do curl -sSL -o ff-$n.html https://firefox-admin-docs.mozilla.org/reference/policies/$n/; done; python3 -I - <<'EOF'
+import re,html
+for n in ["aicontrols","generativeai","websitefilter","extensionsettings"]:
+    t=open(f"/tmp/claude-1001/s/603701673153/scratchpad/policies/ff-{n}.html").read()
+    m=re.search(r"<main.*?</main>", t, re.S) or re.search(r"<article.*?</article>", t, re.S)
+    body=m.group(0) if m else t
+    body=re.sub(r"<(script|style)[^>]*>.*?</\1>","",body,flags=re.S)
+    txt=html.unescape(re.sub(r"<[^>]+>","",body))
+    txt=re.sub(r"\n\s*\n+","\n",txt)
+    print("=====",n); print(txt[:3500 if n!="extensionsettings" else 1200])
+EOF
+```
+
+## 2026-12-09 07:59:25 — Read AIControls versions and extension blocking
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad/policies && python3 -I - <<'EOF'
+import re,html
+def text(n):
+    t=open(f"/tmp/claude-1001/s/603701673153/scratchpad/policies/ff-{n}.html").read()
+    t=re.sub(r"<(script|style)[^>]*>.*?</\1>","",t,flags=re.S)
+    return re.sub(r"\n\s*\n+","\n",html.unescape(re.sub(r"<[^>]+>","",t)))
+a=text("aicontrols"); i=a.find("Compatibility"); print(a[i:i+700])
+e=text("extensionsettings"); i=e.find("installation_mode"); print("----\n", e[i:i+900])
+EOF
+grep -o 'href="/[^"]*"' ff-index.html | sort -u | head -40
+```
+
+## 2026-12-09 07:59:30 — Read AIControls versions and the policies.json guide
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad/policies && python3 -I - <<'EOF'
+import re,html
+t=open("/tmp/claude-1001/s/603701673153/scratchpad/policies/ff-aicontrols.html").read()
+t=re.sub(r"<(script|style)[^>]*>.*?</\1>","",t,flags=re.S)
+s=re.sub(r"\n\s*\n+","\n",html.unescape(re.sub(r"<[^>]+>","",t)))
+i=s.rfind("Compatibility"); print(s[i-1500:i+600])
+EOF
+curl -sSL -o gs.html https://firefox-admin-docs.mozilla.org/guides/getting-started/ && python3 -I - <<'EOF'
+import re,html
+t=open("/tmp/claude-1001/s/603701673153/scratchpad/policies/gs.html").read()
+t=re.sub(r"<(script|style)[^>]*>.*?</\1>","",t,flags=re.S)
+s=re.sub(r"\n\s*\n+","\n",html.unescape(re.sub(r"<[^>]+>","",t)))
+for k in ["policies.json","distribution","/etc/firefox","about:policies"]:
+    for m in re.finditer(re.escape(k), s):
+        print("..", s[max(0,m.start()-200):m.start()+200].replace("\n"," ")); break
+EOF
+```
+
+## 2026-12-09 07:59:51 — Read the start and end of DEPLOY.md
+
+```bash
+sed -n 1,12p DEPLOY.md; tail -15 DEPLOY.md
+```
+
+## 2026-12-09 08:00:17 — Write the checklist; validate the JSON and every Chrome value
+
+````bash
+cat >> DEPLOY.md <<'EOF'
+
+## No AI on his computer (checklist)
+
+The app has no AI for him: his editor offers only the words he was taught
+(Ctrl+Space, and you can switch it off on the Plan page), Run uses Python in
+his browser, and "Words I know" is his documentation, so he needs no search
+engine for Python. This checklist covers what the app cannot: the browser
+and the computer around it.
+
+Every policy name and value below was checked on 2026-12-09 against the
+vendor's own list (sources at the end). Browsers add AI features often:
+check the lists again every few months.
+
+### 1. His own account
+
+- [ ] He has his **own login** on the computer, a **standard account, not an
+  administrator**. Then he cannot install another editor (VS Code and others
+  come with AI), change browser policies, or remove them.
+- [ ] Only the browser you set up below is on his account. Browser policies
+  apply to one browser: a second browser would have its own AI.
+- [ ] If the computer has a built-in assistant (Copilot on Windows, Apple
+  Intelligence on a Mac), switch it off in the system settings for his account.
+
+### 2. Google Chrome
+
+Create `/etc/opt/chrome/policies/managed/no-ai.json` (Linux; needs sudo, and
+he must not be able to write to that folder). On Windows the same names go as
+values under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome`.
+
+```json
+{
+  "GenAiDefaultSettings": 2,
+  "AIModeSettings": 1,
+  "ThirdPartyAiChatSettings": 1,
+  "SearchContentSharingSettings": 1,
+  "SmartTabSharingSettings": 1,
+  "GeminiSettings": 1,
+  "GeminiActOnWebSettings": 1,
+  "HelpMeWriteSettings": 2,
+  "TabCompareSettings": 2,
+  "DevToolsGenAiSettings": 2,
+  "CreateThemesSettings": 2,
+  "AutofillGenAiSettings": 2,
+  "VoiceTypingSettings": 2,
+  "TryOnYouSettings": 2,
+  "GenAILocalFoundationalModelSettings": 1,
+  "ExtensionInstallBlocklist": ["*"],
+  "URLBlocklist": ["chatgpt.com", "openai.com", "gemini.google.com", "claude.ai",
+                   "copilot.microsoft.com", "perplexity.ai", "chat.deepseek.com",
+                   "poe.com", "character.ai"]
+}
+```
+
+What the numbers mean (from Google's list):
+- `GenAiDefaultSettings` 2 = "Do not allow GenAI features": the default for
+  every covered generative AI feature. The other lines switch the main
+  features off by name as well, in case a new feature is not covered.
+- The `…Settings` policies with values 0/1/2 use **2 = do not allow**; those
+  with only 0/1 (`AIModeSettings`, `ThirdPartyAiChatSettings`,
+  `SearchContentSharingSettings`, `SmartTabSharingSettings`, `GeminiSettings`,
+  `GeminiActOnWebSettings`) use **1 = do not allow**.
+  `GenAILocalFoundationalModelSettings` 1 = "Do not download model".
+- `ExtensionInstallBlocklist` `["*"]` blocks all extensions (AI helpers
+  often come as extensions). `URLBlocklist` blocks AI chat sites: a start,
+  not a complete list. Add sites when you meet them.
+
+Check:
+- [ ] Restart Chrome, open `chrome://policy`, press **Reload policies**, and
+  see each policy with Status **OK**. On Linux, `GeminiSettings` shows as not
+  supported (Google lists it for Windows, Mac and ChromeOS only); a policy
+  newer than his Chrome shows as unknown. Both are harmless.
+- [ ] Logged in as him: no Gemini button, no AI Mode in the address bar,
+  and `chatgpt.com` is blocked.
+
+### 3. Firefox
+
+Create `/etc/firefox/policies/policies.json` (Linux; needs sudo). On Windows
+it goes in a `distribution` folder next to `firefox.exe`; on a Mac in
+`Firefox.app/Contents/Resources/distribution`.
+
+```json
+{
+  "policies": {
+    "AIControls": {
+      "Default": { "Value": "blocked", "Locked": true }
+    },
+    "GenerativeAI": {
+      "Enabled": false, "Chatbot": false, "LinkPreviews": false,
+      "TabGroups": false, "Locked": true
+    },
+    "ExtensionSettings": {
+      "*": { "installation_mode": "blocked" }
+    },
+    "WebsiteFilter": {
+      "Block": ["*://*.chatgpt.com/*", "*://*.openai.com/*",
+                "*://gemini.google.com/*", "*://*.claude.ai/*",
+                "*://copilot.microsoft.com/*", "*://*.perplexity.ai/*",
+                "*://chat.deepseek.com/*", "*://*.poe.com/*",
+                "*://*.character.ai/*"]
+    }
+  }
+}
+```
+
+- `AIControls` (Firefox 149.0.2 and later): `Default` blocked switches off
+  every AI feature it lists (sidebar chatbot, Smart Window, link preview key
+  points, smart tab groups, PDF alt text, speech recognition, translations)
+  and removes on-device models already downloaded. `Locked` stops him from
+  switching them back on. Translations are blocked too; to allow them, add
+  `"Translations": { "Value": "available", "Locked": true }`.
+- `GenerativeAI` does the same on older Firefox (144 and later, ESR 140.4).
+  Keeping both covers either version.
+- `ExtensionSettings` `"*"` blocked: no extensions. `WebsiteFilter`: the same
+  starter list of AI sites.
+
+Check:
+- [ ] Restart Firefox, open `about:policies`: each policy listed as active,
+  no errors.
+- [ ] Logged in as him: no chatbot in the sidebar, and `chatgpt.com` is
+  blocked.
+
+### 4. Microsoft Edge
+
+Use Chrome or Firefox for his practice instead. Microsoft's list says most
+Copilot policies (`CopilotPageContext`, `EdgeEntraCopilotPageContext`,
+`ComposeInlineEnabled`) do **not** apply to a profile signed in with a
+personal Microsoft account, so this checklist cannot promise an Edge without
+AI. If Edge stays on his account, at least set, under
+`SOFTWARE\Policies\Microsoft\Edge` (REG_DWORD):
+`GenAILocalFoundationalModelSettings` = 1 (no local AI model; this one does
+apply to personal accounts), `HubsSidebarEnabled` = 0, `AIGenThemesEnabled` = 0,
+and check them at `edge://policy`.
+
+### 5. What this does not cover
+
+- Search engines show AI answers on their own pages (for example AI
+  Overviews on google.com); no browser policy above turns those off. For
+  Python he needs no search: "Words I know", your messages, and
+  [docs.python.org](https://docs.python.org/3/) if you allow it.
+- A phone or tablet, another computer, or a friend's account.
+- A blocked site list is never complete. The account and the policies keep
+  AI out of reach; your conversations with him do the rest.
+
+Sources (read 2026-12-09):
+- Chrome: Google's policy list,
+  `https://chromeenterprise.google/static/json/policy_templates_en-US.json`
+  (group "GenerativeAI"); file locations,
+  `https://support.google.com/chrome/a/answer/9027408` (Linux) and
+  `https://support.google.com/chrome/a/answer/9131254` (Windows).
+- Firefox: `https://firefox-admin-docs.mozilla.org/reference/policies/`
+  (`aicontrols`, `generativeai`, `extensionsettings`, `websitefilter`) and
+  `https://mozilla.github.io/policy-templates/` (where policies.json goes).
+- Edge: `https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies`
+  and the pages of the policies named above.
+EOF
+python3 -I - <<'EOF'
+import json,re
+s=open("/home/renanhuanca/src-mydev/example-coding-teacher/DEPLOY.md").read()
+blocks=re.findall(r"```json\n(.*?)```", s, re.S)
+for b in blocks: json.loads(b)
+print(len(blocks), "json blocks parse")
+d=json.load(open("/tmp/claude-1001/s/603701673153/scratchpad/policies/chrome.json"))
+defs={p["name"]:p for p in d["policy_definitions"]}
+chrome=json.loads(blocks[0])
+for k,v in chrome.items():
+    p=defs[k]
+    vals=[i.get("value") for i in p.get("items",[])]
+    ok = (v in vals) if vals else True
+    cap=[i.get("caption") for i in p.get("items",[]) if i.get("value")==v]
+    print(k, v, "OK" if ok else "BAD VALUE", cap[:1], "deprecated" if p.get("deprecated") else "")
+EOF
+````
+
+## 2026-12-09 08:00:23 — Look for about:policies in Mozilla's guides
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad/policies && grep -o 'href="/guides/[^"]*"' gs.html | sort -u; for u in guides/configuring-policies guides/configuring-firefox-policies; do curl -sSL -o cfg.html -w "%{http_code} $u\n" https://firefox-admin-docs.mozilla.org/$u/; grep -o "about:policies[^<]\{0,120\}" cfg.html | head -3; done
+```
+
+## 2026-12-09 08:00:27 — Read Mozilla's policy configuration guide
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad/policies && curl -sSL -o pc.html https://firefox-admin-docs.mozilla.org/guides/policies-configuration/ && python3 -I - <<'EOF'
+import re,html
+t=open("/tmp/claude-1001/s/603701673153/scratchpad/policies/pc.html").read()
+t=re.sub(r"<(script|style)[^>]*>.*?</\1>","",t,flags=re.S)
+s=re.sub(r"\n\s*\n+","\n",html.unescape(re.sub(r"<[^>]+>","",t)))
+for k in ["about:policies","/etc/firefox","distribution","snap","flatpak","Flatpak"]:
+    m=s.find(k); print("==",k, s[max(0,m-250):m+250].replace("\n"," ") if m>=0 else "NOT FOUND")
+EOF
+```
+
+## 2026-12-09 08:00:35 — Fix the Mac and Flatpak notes and the source link
+
+```bash
+python3 - <<'EOF'
+p='DEPLOY.md'; s=open(p).read()
+reps=[('''Create `/etc/firefox/policies/policies.json` (Linux; needs sudo). On Windows
+it goes in a `distribution` folder next to `firefox.exe`; on a Mac in
+`Firefox.app/Contents/Resources/distribution`.''','''Create `/etc/firefox/policies/policies.json` (Linux; needs sudo). On Windows
+it goes in a `distribution` folder next to `firefox.exe`; on a Mac Mozilla
+asks for a configuration profile instead. A **Flatpak** Firefox cannot read
+`/etc/firefox/policies`: it needs the folder described in Mozilla's guide
+(link below). Whatever the install, `about:policies` shows whether the file
+was read.'''),
+('''  (`aicontrols`, `generativeai`, `extensionsettings`, `websitefilter`) and
+  `https://mozilla.github.io/policy-templates/` (where policies.json goes).''',
+'''  (`aicontrols`, `generativeai`, `extensionsettings`, `websitefilter`) and
+  `https://firefox-admin-docs.mozilla.org/guides/policies-configuration/`
+  (where policies.json goes, and `about:policies`).''')]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+git diff --stat
+```
+
+## 2026-12-09 08:03:32 — Commit IDE step 7
+
+```bash
+git add DEPLOY.md sim/COMMANDS.md && git commit -q -F - <<'EOF'
+IDE step 7: "No AI on his computer" checklist in DEPLOY.md
+
+- His own standard account; one browser; system assistant off.
+- Chrome: managed policy JSON (GenAiDefaultSettings 2 plus each feature by
+  name, no extensions, AI chat sites blocked), checked at chrome://policy.
+- Firefox: AIControls (blocked, locked) and GenerativeAI for older versions,
+  no extensions, WebsiteFilter; checked at about:policies.
+- Edge: why it cannot be promised AI-free (personal-account profiles), and
+  the few settings that apply.
+- Limits, and sources: every name and value checked on 2026-12-09 against
+  Google's, Mozilla's and Microsoft's own lists.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -8; git status --short
+```

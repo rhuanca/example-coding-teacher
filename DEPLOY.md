@@ -238,3 +238,161 @@ sudo rm -f /usr/local/bin/cloudflared
 sudo rm -rf /etc/cloudflared ~/.cloudflared
 sudo rm -f /etc/apt/sources.list.d/cloudflared.list /usr/share/keyrings/cloudflare-public-v2.gpg
 ```
+
+## No AI on his computer (checklist)
+
+The app has no AI for him: his editor offers only the words he was taught
+(Ctrl+Space, and you can switch it off on the Plan page), Run uses Python in
+his browser, and "Words I know" is his documentation, so he needs no search
+engine for Python. This checklist covers what the app cannot: the browser
+and the computer around it.
+
+Every policy name and value below was checked on 2026-12-09 against the
+vendor's own list (sources at the end). Browsers add AI features often:
+check the lists again every few months.
+
+### 1. His own account
+
+- [ ] He has his **own login** on the computer, a **standard account, not an
+  administrator**. Then he cannot install another editor (VS Code and others
+  come with AI), change browser policies, or remove them.
+- [ ] Only the browser you set up below is on his account. Browser policies
+  apply to one browser: a second browser would have its own AI.
+- [ ] If the computer has a built-in assistant (Copilot on Windows, Apple
+  Intelligence on a Mac), switch it off in the system settings for his account.
+
+### 2. Google Chrome
+
+Create `/etc/opt/chrome/policies/managed/no-ai.json` (Linux; needs sudo, and
+he must not be able to write to that folder). On Windows the same names go as
+values under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome`.
+
+```json
+{
+  "GenAiDefaultSettings": 2,
+  "AIModeSettings": 1,
+  "ThirdPartyAiChatSettings": 1,
+  "SearchContentSharingSettings": 1,
+  "SmartTabSharingSettings": 1,
+  "GeminiSettings": 1,
+  "GeminiActOnWebSettings": 1,
+  "HelpMeWriteSettings": 2,
+  "TabCompareSettings": 2,
+  "DevToolsGenAiSettings": 2,
+  "CreateThemesSettings": 2,
+  "AutofillGenAiSettings": 2,
+  "VoiceTypingSettings": 2,
+  "TryOnYouSettings": 2,
+  "GenAILocalFoundationalModelSettings": 1,
+  "ExtensionInstallBlocklist": ["*"],
+  "URLBlocklist": ["chatgpt.com", "openai.com", "gemini.google.com", "claude.ai",
+                   "copilot.microsoft.com", "perplexity.ai", "chat.deepseek.com",
+                   "poe.com", "character.ai"]
+}
+```
+
+What the numbers mean (from Google's list):
+- `GenAiDefaultSettings` 2 = "Do not allow GenAI features": the default for
+  every covered generative AI feature. The other lines switch the main
+  features off by name as well, in case a new feature is not covered.
+- The `…Settings` policies with values 0/1/2 use **2 = do not allow**; those
+  with only 0/1 (`AIModeSettings`, `ThirdPartyAiChatSettings`,
+  `SearchContentSharingSettings`, `SmartTabSharingSettings`, `GeminiSettings`,
+  `GeminiActOnWebSettings`) use **1 = do not allow**.
+  `GenAILocalFoundationalModelSettings` 1 = "Do not download model".
+- `ExtensionInstallBlocklist` `["*"]` blocks all extensions (AI helpers
+  often come as extensions). `URLBlocklist` blocks AI chat sites: a start,
+  not a complete list. Add sites when you meet them.
+
+Check:
+- [ ] Restart Chrome, open `chrome://policy`, press **Reload policies**, and
+  see each policy with Status **OK**. On Linux, `GeminiSettings` shows as not
+  supported (Google lists it for Windows, Mac and ChromeOS only); a policy
+  newer than his Chrome shows as unknown. Both are harmless.
+- [ ] Logged in as him: no Gemini button, no AI Mode in the address bar,
+  and `chatgpt.com` is blocked.
+
+### 3. Firefox
+
+Create `/etc/firefox/policies/policies.json` (Linux; needs sudo). On Windows
+it goes in a `distribution` folder next to `firefox.exe`; on a Mac Mozilla
+asks for a configuration profile instead. A **Flatpak** Firefox cannot read
+`/etc/firefox/policies`: it needs the folder described in Mozilla's guide
+(link below). Whatever the install, `about:policies` shows whether the file
+was read.
+
+```json
+{
+  "policies": {
+    "AIControls": {
+      "Default": { "Value": "blocked", "Locked": true }
+    },
+    "GenerativeAI": {
+      "Enabled": false, "Chatbot": false, "LinkPreviews": false,
+      "TabGroups": false, "Locked": true
+    },
+    "ExtensionSettings": {
+      "*": { "installation_mode": "blocked" }
+    },
+    "WebsiteFilter": {
+      "Block": ["*://*.chatgpt.com/*", "*://*.openai.com/*",
+                "*://gemini.google.com/*", "*://*.claude.ai/*",
+                "*://copilot.microsoft.com/*", "*://*.perplexity.ai/*",
+                "*://chat.deepseek.com/*", "*://*.poe.com/*",
+                "*://*.character.ai/*"]
+    }
+  }
+}
+```
+
+- `AIControls` (Firefox 149.0.2 and later): `Default` blocked switches off
+  every AI feature it lists (sidebar chatbot, Smart Window, link preview key
+  points, smart tab groups, PDF alt text, speech recognition, translations)
+  and removes on-device models already downloaded. `Locked` stops him from
+  switching them back on. Translations are blocked too; to allow them, add
+  `"Translations": { "Value": "available", "Locked": true }`.
+- `GenerativeAI` does the same on older Firefox (144 and later, ESR 140.4).
+  Keeping both covers either version.
+- `ExtensionSettings` `"*"` blocked: no extensions. `WebsiteFilter`: the same
+  starter list of AI sites.
+
+Check:
+- [ ] Restart Firefox, open `about:policies`: each policy listed as active,
+  no errors.
+- [ ] Logged in as him: no chatbot in the sidebar, and `chatgpt.com` is
+  blocked.
+
+### 4. Microsoft Edge
+
+Use Chrome or Firefox for his practice instead. Microsoft's list says most
+Copilot policies (`CopilotPageContext`, `EdgeEntraCopilotPageContext`,
+`ComposeInlineEnabled`) do **not** apply to a profile signed in with a
+personal Microsoft account, so this checklist cannot promise an Edge without
+AI. If Edge stays on his account, at least set, under
+`SOFTWARE\Policies\Microsoft\Edge` (REG_DWORD):
+`GenAILocalFoundationalModelSettings` = 1 (no local AI model; this one does
+apply to personal accounts), `HubsSidebarEnabled` = 0, `AIGenThemesEnabled` = 0,
+and check them at `edge://policy`.
+
+### 5. What this does not cover
+
+- Search engines show AI answers on their own pages (for example AI
+  Overviews on google.com); no browser policy above turns those off. For
+  Python he needs no search: "Words I know", your messages, and
+  [docs.python.org](https://docs.python.org/3/) if you allow it.
+- A phone or tablet, another computer, or a friend's account.
+- A blocked site list is never complete. The account and the policies keep
+  AI out of reach; your conversations with him do the rest.
+
+Sources (read 2026-12-09):
+- Chrome: Google's policy list,
+  `https://chromeenterprise.google/static/json/policy_templates_en-US.json`
+  (group "GenerativeAI"); file locations,
+  `https://support.google.com/chrome/a/answer/9027408` (Linux) and
+  `https://support.google.com/chrome/a/answer/9131254` (Windows).
+- Firefox: `https://firefox-admin-docs.mozilla.org/reference/policies/`
+  (`aicontrols`, `generativeai`, `extensionsettings`, `websitefilter`) and
+  `https://firefox-admin-docs.mozilla.org/guides/policies-configuration/`
+  (where policies.json goes, and `about:policies`).
+- Edge: `https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies`
+  and the pages of the policies named above.
