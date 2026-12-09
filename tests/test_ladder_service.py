@@ -101,6 +101,13 @@ class MarksTest(LadderServiceTestCase):
         self.assertEqual([(r.skill_id, r.kind, r.on_own) for r in records],
                          [("elif", "make", True)])
         self.assertEqual(records[0].day, service.local_today())
+        self.assertFalse(records[0].review)
+
+    def test_done_records_say_which_were_spaced_reviews(self):
+        ex = self.finish("elif", "predict")
+        self.conn.execute("UPDATE exercises SET is_review = 1 WHERE id = ?", (ex,))
+        self.conn.commit()
+        self.assertTrue(service.done_records(self.conn)[0].review)
 
 
 class ReviewTodayTest(LadderServiceTestCase):

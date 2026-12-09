@@ -168,12 +168,14 @@ def _no_unknown_keys(raw: dict, allowed: set[str], where: str) -> None:
 @dataclass(frozen=True)
 class Done:
     """A finished exercise. `on_own` is the parent's answer to "solved on his
-    own?" (None when not asked, as for Predict, or not answered yet)."""
+    own?" (None when not asked, as for Predict, or not answered yet). `review`
+    is True for a spaced review; only those move the review schedule."""
 
     skill_id: str
     kind: str
     day: date
     on_own: bool | None = None
+    review: bool = False
 
 
 class Status(StrEnum):
@@ -224,7 +226,8 @@ def skill_states(ladder: Ladder, done: list[Done], known: set[str],
         can_do_on, make_days, before, after = None, set(), [], []
         for d in mine:
             if can_do_on is not None:
-                after.append(d)
+                if d.review:  # other exercises of the skill are not spaced reviews
+                    after.append(d)
                 continue
             before.append(d)
             if d.kind == "make" and d.on_own:

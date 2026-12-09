@@ -229,11 +229,12 @@ def skill_marks(conn: sqlite3.Connection) -> tuple[set[str], set[str]]:
 def done_records(conn: sqlite3.Connection) -> list[curriculum.Done]:
     """Finished exercises on the ladder, for curriculum.skill_states."""
     rows = conn.execute(
-        "SELECT skill_id, kind, date(done_at, 'localtime') AS day, on_own FROM exercises "
+        "SELECT skill_id, kind, date(done_at, 'localtime') AS day, on_own, is_review FROM exercises "
         "WHERE status = 'done' AND skill_id IS NOT NULL AND done_at IS NOT NULL"
     ).fetchall()
     return [curriculum.Done(r["skill_id"], r["kind"], date.fromisoformat(r["day"]),
-                            None if r["on_own"] is None else bool(r["on_own"])) for r in rows]
+                            None if r["on_own"] is None else bool(r["on_own"]),
+                            bool(r["is_review"])) for r in rows]
 
 
 def skill_states(conn: sqlite3.Connection,
