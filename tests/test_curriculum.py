@@ -383,3 +383,86 @@ class StepLabelTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PROJECT = SMALL.replace('capstone = "A game."',
+                        'capstone = "A game. Milestone 1: ask. Milestone 2: answer."')
+
+
+class PathTest(unittest.TestCase):
+    def setUp(self):
+        self.ladder = c.parse_ladder(PROJECT)
+        self.a, self.b = self.ladder.levels
+
+    def states(self, done=(), known=()):
+        return c.skill_states(self.ladder, list(done), set(known))
+
+    def rows(self, level, states, projects=None):
+        return [(r.state, r.skill.id if r.skill else r.milestone)
+                for r in c.path_rows(level, states, projects)]
+
+    def test_only_the_first_skill_not_done_is_now(self):
+        self.assertEqual(self.rows(self.a, self.states()),
+                         [("now", "one"), ("later", "two")])
+        self.assertEqual(self.rows(self.a, self.states(known=["one"])),
+                         [("done", "one"), ("now", "two")])
+
+    def test_the_project_is_one_later_row_until_the_skills_are_done(self):
+        self.assertEqual(self.rows(self.b, self.states()), [("now", "three"), ("later", 0)])
+
+    def test_then_each_milestone_is_a_row(self):
+        states = self.states(known=["three"])
+        self.assertEqual(self.rows(self.b, states, {"B": 1}),
+                         [("done", "three"), ("done", 1), ("now", 2)])
+        self.assertEqual(self.rows(self.b, states),
+                         [("done", "three"), ("now", 1), ("later", 2)])
+
+    def test_stations(self):
+        stations = c.path_stations(self.ladder, self.states())
+        self.assertEqual([state for _, state in stations], ["now", "later"])
+        known_b = self.states(known=["three"])
+        self.assertEqual([state for _, state in c.path_stations(self.ladder, known_b, {"B": 2})],
+                         ["now", "done"], "a later level the parent marked known is done")
+        self.assertEqual([state for _, state in c.path_stations(
+            self.ladder, self.states(known=["one", "two", "three"]), {"B": 2})], ["done", "done"])
+
+    def groups(self, states, today):
+        return [(level.id, [(s.id, new) for s, new in skills])
+                for level, skills in c.can_do_groups(self.ladder, states, today)]
+
+    def test_can_do_groups_newest_level_first(self):
+        self.assertEqual(self.groups(self.states(), DAY), [], "nothing yet")
+        states = self.states(mastered("three", 1), known=["one"])
+        self.assertEqual(self.groups(states, day(1)),
+                         [("B", [("three", True)]), ("A", [("one", False)])],
+                         "a level with nothing done is left out; known is never new")
+
+    def test_a_skill_to_learn_in_plain_words(self):
+        self.assertEqual(c.to_learn_text(self.ladder.skill("one")), "Do one.")
+        elif_ = service.load_ladder().skill("elif")
+        self.assertEqual(c.to_learn_text(elif_), "Choose between more than two cases with elif.")
+
+    def test_new_lasts_seven_days(self):
+        states = self.states(mastered("three", 1))
+        self.assertEqual(self.groups(states, day(7)), [("B", [("three", True)])])
+        self.assertEqual(self.groups(states, day(8)), [("B", [("three", False)])])
+
+
+class MilestoneNameTest(unittest.TestCase):
+    def test_names_for_the_kid_or_the_milestone_text(self):
+        level = c.parse_ladder(PROJECT).level("B")
+        self.assertEqual(c.milestone_name(level, 2), "answer.")
+        named = c.parse_ladder(PROJECT.replace(
+            "max_lines = 30", 'max_lines = 30\nmilestone_names = ["Ask it", "Answer it"]'))
+        self.assertEqual(c.milestone_name(named.level("B"), 2), "Answer it")
+
+    def test_one_name_per_milestone(self):
+        with self.assertRaisesRegex(c.LadderError, "1 names, but the capstone has 2"):
+            c.parse_ladder(PROJECT.replace("max_lines = 30",
+                                           'max_lines = 30\nmilestone_names = ["Ask it"]'))
+
+    def test_every_project_in_the_shipped_ladder_has_kid_names(self):
+        for level in service.load_ladder().levels:
+            if level.capstone:
+                self.assertEqual(len(level.milestone_names), len(c.milestones(level.capstone)),
+                                 level.id)

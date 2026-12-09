@@ -60,6 +60,7 @@ class Level:
     capstone: str
     max_lines: int
     skills: tuple[Skill, ...]
+    milestone_names: tuple[str, ...] = ()  # short names for the kid, one per milestone
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ class Ladder:
 
 # ---------- parsing ----------
 
-_LEVEL_KEYS = {"id", "title", "capstone", "max_lines", "skill"}
+_LEVEL_KEYS = {"id", "title", "capstone", "max_lines", "skill", "milestone_names"}
 _SKILL_KEYS = {"id", "title", "can_do", "keywords", "steps", "example"}
 
 
@@ -120,9 +121,15 @@ def parse_ladder(text: str) -> Ladder:
             skills.append(skill)
         if not skills:
             raise LadderError(f"{where}: no [[level.skill]]")
-        levels.append(Level(level_id, _text(raw, "title", where),
-                            _text(raw, "capstone", where, allow_empty=True),
-                            max_lines, tuple(skills)))
+        capstone = _text(raw, "capstone", where, allow_empty=True)
+        names = raw.get("milestone_names", [])
+        if not isinstance(names, list) or not all(isinstance(t, str) and t.strip() for t in names):
+            raise LadderError(f"{where}: milestone_names must be a list of text")
+        if names and len(names) != len(milestones(capstone)):
+            raise LadderError(f"{where}: milestone_names has {len(names)} names, but the "
+                              f"capstone has {len(milestones(capstone))} milestones")
+        levels.append(Level(level_id, _text(raw, "title", where), capstone, max_lines,
+                            tuple(skills), tuple(t.strip() for t in names)))
     return Ladder(theme.strip(), tuple(levels))
 
 
@@ -356,6 +363,14 @@ def milestones(capstone: str) -> list[str]:
     return [p for p in parts if p]
 
 
+def milestone_name(level: Level, number: int) -> str:
+    """What the kid sees for milestone `number` (1-based): its short name, or
+    the milestone text when the level has no names."""
+    if level.milestone_names:
+        return level.milestone_names[number - 1]
+    return milestones(level.capstone)[number - 1]
+
+
 def project_intro(capstone: str) -> str:
     """The text before the first milestone: what the project is."""
     return _MILESTONE.split(capstone)[0].strip()
@@ -382,6 +397,78 @@ def current_level(ladder: Ladder, states: dict[str, SkillState],
     """The first level that is not finished: a skill not known or can-do, or its
     project not finished."""
     return next((lv for lv in ladder.levels if not level_finished(lv, states, projects)), None)
+
+
+def to_learn_text(skill: Skill) -> str:
+    """A skill he has not learned yet, in plain words from its "I can" line:
+    "Choose between more than two cases with elif." The bare title ("elif")
+    means nothing before he learns it."""
+    text = skill.can_do.removeprefix("I can ").strip()
+    return text[:1].upper() + text[1:] if text else skill.title
+
+
+def can_do_groups(ladder: Ladder, states: dict[str, SkillState], today: date,
+                  new_days: int = 7) -> list[tuple[Level, list[tuple[Skill, bool]]]]:
+    """The skills he knows or can do, grouped by level, newest level first. Each
+    skill comes with "new": can-do within the last `new_days` days (never for a
+    skill the parent marked known)."""
+    since = today - timedelta(days=new_days - 1)
+    groups = []
+    for level in reversed(ladder.levels):
+        skills = [(s, states[s.id].status is Status.CAN_DO
+                   and states[s.id].can_do_on is not None and states[s.id].can_do_on >= since)
+                  for s in level.skills
+                  if states[s.id].status in (Status.KNOWN, Status.CAN_DO)]
+        if skills:
+            groups.append((level, skills))
+    return groups
+
+
+@dataclass(frozen=True)
+class PathRow:
+    """One row of the current level on the kid's path. `state` is "done", "now"
+    or "later"; exactly one row of a level is "now". A row is a skill, or the
+    project: milestone 0 is the whole project before it starts."""
+
+    state: str
+    skill: Skill | None = None
+    milestone: int = 0
+
+
+def path_stations(ladder: Ladder, states: dict[str, SkillState],
+                  projects: dict[str, int] | None = None) -> list[tuple[Level, str]]:
+    """Every level with its state on the path: "done" (finished, even out of
+    order when the parent marked it known), "now" (the current level) or "later"."""
+    current = current_level(ladder, states, projects)
+    return [(lv, "done" if level_finished(lv, states, projects)
+             else "now" if lv is current else "later") for lv in ladder.levels]
+
+
+def path_rows(level: Level, states: dict[str, SkillState],
+              projects: dict[str, int] | None = None) -> list[PathRow]:
+    """The rows of one level: its skills, then its project (one row until every
+    skill is done, then one row per milestone). The first row not done is "now"."""
+    rows, now_given = [], False
+
+    def state(done: bool) -> str:
+        nonlocal now_given
+        if done:
+            return "done"
+        if now_given:
+            return "later"
+        now_given = True
+        return "now"
+
+    for skill in level.skills:
+        rows.append(PathRow(state(states[skill.id].status in (Status.KNOWN, Status.CAN_DO)),
+                            skill))
+    count = len(milestones(level.capstone))
+    if not count:
+        return rows
+    if now_given:  # a skill is still to learn: the project waits, as one row
+        return [*rows, PathRow("later")]
+    finished = (projects or {}).get(level.id, 0)
+    return rows + [PathRow(state(n <= finished), milestone=n) for n in range(1, count + 1)]
 
 
 def level_text(ladder: Ladder, states: dict[str, SkillState]) -> str:

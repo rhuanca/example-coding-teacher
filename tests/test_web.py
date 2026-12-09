@@ -715,11 +715,22 @@ class KidPagesTest(WebTestCase):
         service.mark_skills(self.conn, LADDER, ["print_input", "variables", "for_range",
                                                 "if_else", "simple_and", "basic_lists"], "known")
         page = self.kid.get("/kid/path").text
-        self.assertIn("<h2>Decisions</h2>", page)
-        self.assertIn("[next] elif", page)
+        self.assertIn("You are on level 2 of 10: Decisions.", page)
+        self.assertIn('Level 1 · Basics <span class="state">· done', page)
+        self.assertIn('Level 2 · Decisions <span class="state">· you are here', page)
+        self.assertIn('Level 3 · Repeat until <span class="state">· later', page)
+        self.assertEqual(page.count('<span class="word">Now</span>'), 1, "one thing is next")
+        self.assertIn("Put values inside text with an f-string.", page, "plain words, not the title")
+        self.assertIn("Choose between more than two cases with elif.", page)
+        self.assertIn("Predict (now)", page, "the step boxes under the Now skill")
+        self.assertNotIn("[next]", page)
+        self.assertIn("Project: Ticket price calculator", page)
+        self.assertIn("You start it after the 4 things above.", page)
         self.assertIn("I can make a list and go through it with for.", page)
-        self.assertIn("<p>Ticket price calculator</p>", page)
-        self.assertIn("See all levels", page)
+        self.assertIn('<details class="can-do" open>\n    <summary>Level 1 · Basics · 6 things',
+                      page)
+        self.assertNotIn("Things I made", page, "no finished project yet")
+        self.assertIn('href="/kid/path" aria-current="page"', page)
         for word in ("%", "streak", "points"):
             self.assertNotIn(word, page)
 

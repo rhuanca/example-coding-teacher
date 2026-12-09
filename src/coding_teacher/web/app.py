@@ -237,20 +237,17 @@ def create_app(
         states = service.skill_states(conn, ladder)
         projects = service.project_progress(conn, ladder)
         current = curriculum.current_level(ladder, states, projects)
-        done = (curriculum.Status.KNOWN, curriculum.Status.CAN_DO)
-        can_do = [s for s in ladder.skills if states[s.id].status in done]
-        project_level = next((lv for lv in ladder.levels[ladder.levels.index(current):]
-                              if lv.capstone), None) if current else None
-        started = project_level is current and all(
-            states[s.id].status in done for s in current.skills) if current else False
-        return render(request, "kid/path.html", states=states, current=current, can_do=can_do,
-                      project_level=project_level, done_statuses=done,
-                      project_name=curriculum.project_name(project_level.capstone)
-                      if project_level else "",
-                      milestones=curriculum.milestones(project_level.capstone)
-                      if project_level else [],
-                      milestones_done=projects.get(project_level.id, 0) if project_level else 0,
-                      project_started=started)
+        return render(request, "kid/path.html", current=current,
+                      groups=curriculum.can_do_groups(ladder, states, service.local_today()),
+                      made=service.portfolio(conn, ladder),
+                      level_number={lv.id: n for n, lv in enumerate(ladder.levels, 1)},
+                      number=ladder.levels.index(current) + 1 if current else 0,
+                      stations=curriculum.path_stations(ladder, states, projects),
+                      rows=curriculum.path_rows(current, states, projects) if current else [],
+                      project_name=curriculum.project_name(current.capstone) if current else "",
+                      milestone_name=curriculum.milestone_name,
+                      to_learn_text=curriculum.to_learn_text, states=states,
+                      kind_labels=curriculum.KIND_LABELS)
 
     @app.post("/kid/exercise/{exercise_id}/not-today", dependencies=kid_post)
     async def kid_not_today(request: Request, exercise_id: int):

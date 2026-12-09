@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import re
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
@@ -240,10 +241,24 @@ class ProjectWebTest(WebTestCase):
     def test_my_path_shows_the_project_as_a_checklist(self):
         milestone_exercise(self.conn, "L3", 1, GAME_V1)
         page = self.kid.get("/kid/path").text
-        self.assertIn("Your project", page)
-        self.assertIn("[done] Milestone 1: the player guesses", page)
-        self.assertIn("[now] Milestone 2: the computer picks it", page)
-        self.assertIn("[next] Milestone 3</li>", page, "later milestones are not spelled out")
+        self.assertIn("Project: My game, version 1", page)
+        rows = re.findall(r'<span class="word">(\w+)</span>\s*<span class="what">(Milestone[^\n<]*)',
+                          page)
+        self.assertEqual([(w, t.split(":")[0]) for w, t in rows],
+                         [("Done", "Milestone 1"), ("Now", "Milestone 2"), ("Later", "Milestone 3")])
+        self.assertIn("Milestone 2: The computer picks the number and says higher or lower", page)
+        self.assertIn("Milestone 3: Count the guesses, and stop after 7", page,
+                      "later milestones show their kid name too")
+        self.assertNotIn("Things I made", page, "the project is not finished")
+
+    def test_my_path_lists_the_finished_project_under_things_i_made(self):
+        for n in (1, 2, 3):
+            milestone_exercise(self.conn, "L3", n, GAME_V1)
+        page = self.kid.get("/kid/path").text
+        self.assertIn("<h2>Things I made</h2>", page)
+        self.assertIn(f"My game, version 1 <span class=\"made-meta\">· Level 3 · "
+                      f"{len(GAME_V1.splitlines())} lines", page)
+        self.assertIn("See my program", page)
 
     def test_the_plan_marks_a_project_not_needed(self):
         page = self.dad.get("/parent/plan").text

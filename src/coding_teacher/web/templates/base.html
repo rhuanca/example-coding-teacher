@@ -8,18 +8,19 @@
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
+{%- macro current_page(href) %}{% if request.url.path == href %} aria-current="page"{% endif %}{% endmacro -%}
 <body class="{{ role or 'guest' }}">
   <header class="top">
     <nav aria-label="Main">
     {% if role == "kid" %}
-      <a class="home" href="/kid">Today</a>
-      <a href="/kid/path">My path</a>
+      <a class="home" href="/kid"{{ current_page("/kid") }}>Today</a>
+      <a href="/kid/path"{{ current_page("/kid/path") }}>My path</a>
       <a id="badge" class="badge" href="/kid" aria-live="polite"></a>
     {% elif role == "parent" %}
-      <a class="home" href="/parent">Home</a>
-      <a href="/parent/plan">Plan</a>
-      <a href="/parent/history">History</a>
-      <a href="/parent/progress">Progress</a>
+      <a class="home" href="/parent"{{ current_page("/parent") }}>Home</a>
+      <a href="/parent/plan"{{ current_page("/parent/plan") }}>Plan</a>
+      <a href="/parent/history"{{ current_page("/parent/history") }}>History</a>
+      <a href="/parent/progress"{{ current_page("/parent/progress") }}>Progress</a>
     {% else %}
       <span class="home">Coding practice</span>
     {% endif %}

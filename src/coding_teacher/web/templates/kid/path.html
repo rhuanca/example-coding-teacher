@@ -1,62 +1,97 @@
 {% extends "base.html" %}
 {% block title %}My path{% endblock %}
 {% block heading %}My path{% endblock %}
+{% from "_macros.html" import numbered %}
 
-{% macro skill_list(level) %}
-  <ul class="plain path">
-  {% for skill in level.skills %}
-    {% set status = states[skill.id].status %}
-    <li>{% if status in done_statuses %}[done]{% elif status == SkillStatus.IN_PROGRESS %}[now]{% else %}[next]{% endif %} {{ skill.title }}</li>
-  {% endfor %}
-  </ul>
-{% endmacro %}
+{% set words = {"done": "Done", "now": "Now", "later": "Later"} %}
+{% set station_words = {"done": "done", "now": "you are here", "later": "later"} %}
+
+{% macro row_text(row) %}
+  {%- if row.skill %}{% if row.state == "done" %}{{ row.skill.title }}{% else %}{{ to_learn_text(row.skill) }}{% endif %}
+  {%- elif row.milestone %}Milestone {{ row.milestone }}: {{ milestone_name(current, row.milestone) }}
+  {%- else %}Project: {{ project_name }}{% endif %}
+{%- endmacro %}
 
 {% block content %}
 {% if current %}
-<section class="card">
-  <h2>{{ current.title }}</h2>
-  {{ skill_list(current) }}
-</section>
-{% if project_level %}
-<section class="card">
-  <h2>{% if project_started %}Your project{% else %}Your next project{% endif %}</h2>
-  <p>{{ project_name }}</p>
-  <p class="small">A project takes several days. You make it one milestone at a time.</p>
-  <ul class="plain path">
-  {% for text in milestones %}
-    {% if loop.index <= milestones_done %}
-    <li>[done] Milestone {{ loop.index }}: {{ text }}</li>
-    {% elif loop.index == milestones_done + 1 and project_started %}
-    <li>[now] Milestone {{ loop.index }}: {{ text }}</li>
-    {% else %}
-    <li>[next] Milestone {{ loop.index }}</li>
+<p class="where">You are on level {{ number }} of {{ stations | length }}: {{ current.title }}.</p>
+{% else %}
+<p class="where">You finished every level.</p>
+{% endif %}
+
+<ol class="line">
+{% for level, state in stations %}
+  <li class="{{ state }}">
+    <span class="stop" aria-hidden="true"></span>
+    <h2 class="station">Level {{ loop.index }} · {{ level.title }} <span class="state">· {{ station_words[state] }}</span></h2>
+    {% if state == "now" %}
+    <ul class="rows">
+      {% for row in rows %}
+      {% if row.milestone == 1 %}
+      <li class="project-head">Project: {{ project_name }}
+        <span class="note">A project takes several days. You make it one milestone at a time.</span></li>
+      {% endif %}
+      <li class="row {{ row.state }}">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="word">{{ words[row.state] }}</span>
+        <span class="what">{{ row_text(row) }}
+          {% if row.milestone == 0 and not row.skill %}
+          <span class="note">You start it after the {{ level.skills | length }} things above. A project takes several days. You make it one milestone at a time.</span>
+          {% elif row.skill and row.state == "now" %}
+          {% set steps_done = states[row.skill.id].steps_done %}
+          {% set next_kind = (row.skill.steps | reject("in", steps_done) | first) or "make" %}
+          <ol class="step-boxes" aria-label="Steps for this skill">
+            {% for kind in row.skill.steps %}
+            <li class="{% if kind == next_kind %}now{% elif kind in steps_done %}done{% endif %}">
+              {{ kind_labels[kind] }}{% if kind == next_kind %} (now){% elif kind in steps_done %} (done){% endif %}
+            </li>
+            {% endfor %}
+          </ol>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
     {% endif %}
+  </li>
+{% endfor %}
+</ol>
+
+{% if made %}
+<section class="card">
+  <h2>Things I made</h2>
+  <ul class="plain made">
+  {% for card in made %}
+    {% set lines = card.code.splitlines() | length %}
+    <li>
+      <p class="made-name">{{ card.name }} <span class="made-meta">· Level {{ level_number[card.level.id] }}{% if lines %} · {{ lines }} line{{ "" if lines == 1 else "s" }}{% endif %}</span></p>
+      {% if card.code %}
+      <details>
+        <summary>See my program</summary>
+        {{ numbered(card.code) }}
+      </details>
+      {% endif %}
+    </li>
   {% endfor %}
   </ul>
 </section>
-{% endif %}
-{% else %}
-<p class="card">You finished every level.</p>
 {% endif %}
 
 <section class="card">
   <h2>Things I can do</h2>
-  {% if can_do %}
-  <ul>
-    {% for skill in can_do %}<li>{{ skill.can_do }}</li>{% endfor %}
-  </ul>
+  {% if groups %}
+  {% for level, skills in groups %}
+  <details class="can-do"{% if loop.first %} open{% endif %}>
+    <summary>Level {{ level_number[level.id] }} · {{ level.title }} · {{ skills | length }} thing{{ "" if skills | length == 1 else "s" }}</summary>
+    <ul>
+      {% for skill, new in skills %}<li>{{ skill.can_do }}{% if new %} <span class="new">new</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
   {% else %}
   <p>This list grows when you finish exercises.</p>
   {% endif %}
 </section>
-
-<details class="card">
-  <summary>See all levels</summary>
-  {% for level in ladder.levels %}
-    <h3>{{ level.title }}</h3>
-    {{ skill_list(level) }}
-  {% endfor %}
-</details>
 
 <p><a class="button" href="/kid">Back to Today</a></p>
 {% endblock %}
