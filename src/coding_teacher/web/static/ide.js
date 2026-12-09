@@ -1,11 +1,11 @@
-// The kid's editor and Run console. Needs, in the page: textarea#code, and a
-// section.ide with button.run, button.stop, p.ide-status, pre.console and
+// The kid's Run console. Needs, in the page: the editor (editor.js, window.kidEditor)
+// and a section.ide with button.run, button.stop, p.ide-status, pre.console and
 // form.console-input (input + button). Without JS the plain textarea still works.
 (function () {
   "use strict";
-  const box = document.getElementById("code");
+  const editor = window.kidEditor;
   const ide = document.querySelector("section.ide");
-  if (!box || !ide || !window.CodeMirror || !window.syncMessage || !("serviceWorker" in navigator)) {
+  if (!editor || !ide || !window.syncMessage || !("serviceWorker" in navigator)) {
     return;
   }
   const MAX_LINES = 2000;
@@ -15,12 +15,6 @@
   const output = ide.querySelector("pre.console");
   const askForm = ide.querySelector("form.console-input");
   const askBox = askForm.querySelector("input");
-
-  const editor = window.CodeMirror.fromTextArea(box, {
-    mode: "python", lineNumbers: true, indentUnit: 4, tabSize: 4, indentWithTabs: false,
-    matchBrackets: true, inputStyle: "contenteditable", viewportMargin: Infinity,
-  });
-  editor.on("change", () => editor.save());
 
   let worker = null;
   let channel = null;

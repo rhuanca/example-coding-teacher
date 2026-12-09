@@ -33,7 +33,7 @@ def serve():
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
         if server.started:
-            return server
+            return case
         time.sleep(0.05)
     raise SystemExit("server did not start")
 

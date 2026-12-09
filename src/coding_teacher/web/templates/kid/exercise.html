@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ exercise.title }}{% endblock %}
 {% block heading %}{{ exercise.title }}{% endblock %}
+{% set editing = not exercise.answered and exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+{% block head %}
+  {% if editing %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/lib/codemirror.css">{% endif %}
+{% endblock %}
 
 {% from "_macros.html" import numbered, aid, trace_table %}
 
@@ -201,8 +205,9 @@
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <label for="code">Paste your code here</label>
     <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
+    {# Round 1 starts from the given program; later rounds from the code he sent. #}
     <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
-              aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else "") }}</textarea>
+              data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>
     <label for="file">Or choose your .py file</label>
     <p class="small" id="file-hint">If you choose a file, {{ parent_name }} gets the file. The box is not sent.</p>
     <input id="file" name="file" type="file" accept=".py,text/x-python" aria-describedby="file-hint">
@@ -210,6 +215,10 @@
     <button type="submit" class="primary" data-sending="Sending…">{% if final %}Send my final code{% else %}Send my code{% endif %}</button>
   </form>
 </section>
+<script src="/static/vendor/codemirror-5.65.20/lib/codemirror.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/mode/python/python.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/addon/edit/matchbrackets.js"></script>
+<script src="/static/editor.js"></script>
 {% elif exercise.status != Status.DONE %}
   <p class="card status">{{ waiting_text }}</p>
   {% if last_code %}

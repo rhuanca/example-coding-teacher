@@ -1,6 +1,7 @@
 """The in-page IDE: vendored files, the Pyodide download, the runner's error
 reports (under CPython), the headers, /sw.js and the try page."""
 
+import asyncio
 import bz2
 import contextlib
 import hashlib
@@ -13,8 +14,9 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from coding_teacher import vendor
+from coding_teacher import service, vendor
 from coding_teacher.web.app import SECURITY_HEADERS
+from tests.support import LADDER, FakeReviewer
 from tests.test_web import WebTestCase
 
 STATIC = Path(vendor.__file__).parent / "web" / "static"
@@ -170,6 +172,40 @@ class HeadersTest(WebTestCase):
         self.assertIn('<textarea id="code" name="code"', page)
         self.assertIn("/static/ide.js", page)
         self.assertIn('<section class="ide" hidden>', page, "no buttons without JavaScript")
+
+
+class ExerciseEditorTest(WebTestCase):
+    def page(self, exercise_id):
+        return self.login("kid").get(f"/kid/exercise/{exercise_id}").text
+
+    def test_the_editor_loads_where_he_writes_code(self):
+        page = self.page(service.create_exercise(self.conn, "T", "B", code="total = 0"))
+        self.assertIn('<textarea id="code" name="code"', page, "the plain box stays without JS")
+        self.assertIn('/static/editor.js"></script>', page)
+        self.assertIn("codemirror-5.65.20/lib/codemirror.css", page)
+        self.assertNotIn("/static/ide.js", page, "Run comes in a later step")
+
+    def test_each_round_keeps_its_own_draft(self):
+        ex = service.create_exercise(self.conn, "T", "B")
+        self.assertIn(f'data-draft="exercise-{ex}-0"', self.page(ex))
+        service.kid_submit(self.conn, ex, "x = 1", None)
+        asyncio.run(service.run_review(self.conn, FakeReviewer(), ex, "m", 50, LADDER))
+        service.send_feedback(self.conn, ex, ["Rename x.", "Name it."])
+        self.assertIn(f'data-draft="exercise-{ex}-1"', self.page(ex))
+
+    def test_round_two_starts_from_the_code_he_sent(self):
+        ex = service.create_exercise(self.conn, "T", "B", code="given = 0")
+        service.kid_submit(self.conn, ex, "mine = 1", None)
+        asyncio.run(service.run_review(self.conn, FakeReviewer(), ex, "m", 50, LADDER))
+        service.send_feedback(self.conn, ex, ["Rename x.", "Name it."])
+        self.assertIn('aria-describedby="code-hint">mine = 1</textarea>', self.page(ex))
+
+    def test_no_editor_when_there_is_nothing_to_write(self):
+        ex = service.create_exercise(self.conn, "T", "B")
+        service.kid_submit(self.conn, ex, "x = 1", None)
+        page = self.page(ex)
+        self.assertNotIn("editor.js", page)
+        self.assertNotIn("codemirror.css", page)
 
 
 if __name__ == "__main__":

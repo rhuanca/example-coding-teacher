@@ -5579,3 +5579,371 @@ uvx ruff check -q --fix --select I001,RUF100 src/coding_teacher/web/app.py src/c
 ```bash
 git add .gitignore deploy.sh sim/COMMANDS.md src/coding_teacher/cli.py src/coding_teacher/web/app.py src/coding_teacher/web/static/style.css sim/ide src/coding_teacher/vendor.py src/coding_teacher/web/static/ide.js src/coding_teacher/web/static/runner-worker.js src/coding_teacher/web/static/runner_support.py src/coding_teacher/web/static/sw.js src/coding_teacher/web/static/vendor src/coding_teacher/web/templates/kid/try.html tests/test_ide.py && git status --short && git diff --cached --stat | tail -3 && git diff --cached --name-only | grep -c pyodide-
 ```
+
+## 2026-12-09 07:17:55 — Commit IDE step 1
+
+```bash
+git commit -q -F - <<'EOF'
+IDE spike: Python runs in the kid's page (Pyodide in a worker, CodeMirror 5)
+
+- teacher fetch-vendor: downloads Pyodide 314.0.8 once, checks a pinned
+  sha256, keeps 7 files (gitignored); deploy.sh runs it.
+- Vendored CodeMirror 5.65.20 and sync-message 0.0.12 (MIT) with SHA256SUMS.
+- runner-worker.js runs his program; input() goes through sync-message over
+  the /sw.js service worker (no COOP/COEP); Stop terminates and respawns.
+- runner_support.py: "Python stopped at line N", the real error, one plain
+  sentence; his code cannot import js.
+- CSP adds only 'wasm-unsafe-eval' and worker-src 'self'.
+- Temporary /kid/try page (kid only, unlinked); sim/ide/spike.py drives it
+  in Chrome. 16 new tests (499 total).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -1 && git status --short
+```
+
+## 2026-12-09 07:21:51 — See what changed in the command log after staging
+
+```bash
+git diff sim/COMMANDS.md | head -20
+```
+
+## 2026-12-09 07:24:54 — Read the exercise template and route
+
+```bash
+cat src/coding_teacher/web/templates/kid/exercise.html; grep -n "kid/exercise\|def kid_exercise\|exercise.html" -n src/coding_teacher/web/app.py
+```
+
+## 2026-12-09 07:25:11 — Read the exercise route, base scripts, and textarea tests
+
+```bash
+sed -n 350,420p src/coding_teacher/web/app.py; grep -n "script\|block head" src/coding_teacher/web/templates/base.html; ls src/coding_teacher/web/static; grep -n "textarea\|last_code" tests/test_web.py tests/test_kid_answers.py | head -30
+```
+
+## 2026-12-09 07:25:13 — Read app.js and the related textarea test
+
+```bash
+cat src/coding_teacher/web/static/app.js; sed -n 240,260p tests/test_web.py; grep -n "round" src/coding_teacher/service.py | grep -n "class\|round:" | head
+```
+
+## 2026-12-09 07:25:59 — Wire editor.js into the exercise and try pages
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/static/ide.js'; s=open(p).read()
+reps=[('''// The kid's editor and Run console. Needs, in the page: textarea#code, and a
+// section.ide with button.run, button.stop, p.ide-status, pre.console and
+// form.console-input (input + button). Without JS the plain textarea still works.''',
+'''// The kid's Run console. Needs, in the page: the editor (editor.js, window.kidEditor)
+// and a section.ide with button.run, button.stop, p.ide-status, pre.console and
+// form.console-input (input + button). Without JS the plain textarea still works.'''),
+('''  const box = document.getElementById("code");
+  const ide = document.querySelector("section.ide");
+  if (!box || !ide || !window.CodeMirror || !window.syncMessage || !("serviceWorker" in navigator)) {''',
+'''  const editor = window.kidEditor;
+  const ide = document.querySelector("section.ide");
+  if (!editor || !ide || !window.syncMessage || !("serviceWorker" in navigator)) {'''),
+('''  const editor = window.CodeMirror.fromTextArea(box, {
+    mode: "python", lineNumbers: true, indentUnit: 4, tabSize: 4, indentWithTabs: false,
+    matchBrackets: true, inputStyle: "contenteditable", viewportMargin: Infinity,
+  });
+  editor.on("change", () => editor.save());
+
+''',''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+
+p='src/coding_teacher/web/templates/kid/try.html'; s=open(p).read()
+a='<script src="/static/ide.js"></script>'
+assert s.count(a)==1
+s=s.replace(a,'<script src="/static/editor.js"></script>\n'+a)
+open(p,'w').write(s)
+
+p='src/coding_teacher/web/templates/kid/exercise.html'; s=open(p).read()
+reps=[('''{% block heading %}{{ exercise.title }}{% endblock %}
+''','''{% block heading %}{{ exercise.title }}{% endblock %}
+{% set editing = not exercise.answered and exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+{% block head %}
+  {% if editing %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/lib/codemirror.css">{% endif %}
+{% endblock %}
+'''),
+('''    <label for="code">Paste your code here</label>''','''    <label for="code">Write or paste your code here</label>'''),
+('''    <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
+              aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else "") }}</textarea>''',
+'''    {# Round 1 starts from the given program; later rounds from the code he sent. #}
+    <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
+              aria-describedby="code-hint" data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>'''),
+('''    <button type="submit" class="primary" data-sending="Sending…">{% if final %}Send my final code{% else %}Send my code{% endif %}</button>
+  </form>
+</section>''','''    <button type="submit" class="primary" data-sending="Sending…">{% if final %}Send my final code{% else %}Send my code{% endif %}</button>
+  </form>
+</section>
+<script src="/static/vendor/codemirror-5.65.20/lib/codemirror.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/mode/python/python.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/addon/edit/matchbrackets.js"></script>
+<script src="/static/editor.js"></script>'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+grep -n "Paste your code\|code-hint\|4 spaces" -r tests src/coding_teacher sim/*.py | grep -v vendor | head
+```
+
+## 2026-12-09 07:26:05 — Keep the label and attribute order the tests expect
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/templates/kid/exercise.html'; s=open(p).read()
+reps=[('''    <label for="code">Write or paste your code here</label>''','''    <label for="code">Paste your code here</label>'''),
+('''    <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
+              aria-describedby="code-hint" data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}">''',
+'''    <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
+              data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">''')]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+sed -n 630,680p tests/test_web.py
+```
+
+## 2026-12-09 07:26:08 — Find how tests reach feedback state; rerun web tests
+
+```bash
+grep -n "The code you sent\|send_feedback\|def kid_submit\|def parent_send\|def send_" tests/test_web.py src/coding_teacher/service.py | head; uv run python -W error::ResourceWarning -m unittest tests.test_web 2>&1 | tail -3
+```
+
+## 2026-12-09 07:26:34 — Read the feedback test setup
+
+```bash
+sed -n 560,600p tests/test_web.py; sed -n 470,480p src/coding_teacher/service.py
+```
+
+## 2026-12-09 07:26:36 — Read the reviewed_make helper
+
+```bash
+grep -n "def reviewed_make" -A12 tests/test_web.py
+```
+
+## 2026-12-09 07:26:39 — Find test helpers to reuse
+
+```bash
+grep -n "^from\|^import\|^LADDER\|^class\|^PASSWORD" tests/test_web.py | head -30; grep -n "def login\|def csrf\|def client" -A3 tests/test_web.py | head -20
+```
+
+## 2026-12-09 07:26:48 — Add exercise-page editor tests
+
+```bash
+sed -n 13,21p tests/test_web.py && python3 - <<'EOF'
+p='tests/test_ide.py'; s=open(p).read()
+a='''from tests.test_web import WebTestCase
+'''
+b='''from coding_teacher import service
+from tests.support import FakeReviewer
+from tests.test_web import LADDER, WebTestCase
+'''
+assert s.count(a)==1; s=s.replace(a,b)
+a='''
+
+if __name__ == "__main__":'''
+b='''
+
+class ExerciseEditorTest(WebTestCase):
+    def page(self, exercise_id):
+        return self.login("kid").get(f"/kid/exercise/{exercise_id}").text
+
+    def test_the_editor_loads_where_he_writes_code(self):
+        page = self.page(service.create_exercise(self.conn, "T", "B", code="total = 0"))
+        self.assertIn('<textarea id="code" name="code"', page, "the plain box stays without JS")
+        self.assertIn('/static/editor.js"></script>', page)
+        self.assertIn("codemirror-5.65.20/lib/codemirror.css", page)
+        self.assertNotIn("/static/ide.js", page, "Run comes in a later step")
+
+    def test_each_round_keeps_its_own_draft(self):
+        ex = service.create_exercise(self.conn, "T", "B")
+        self.assertIn(f'data-draft="exercise-{ex}-1"', self.page(ex))
+        service.kid_submit(self.conn, ex, "x = 1", None)
+        asyncio.run(service.run_review(self.conn, FakeReviewer(), ex, "m", 50, LADDER))
+        service.send_feedback(self.conn, ex, ["Rename x.", "Name it."])
+        self.assertIn(f'data-draft="exercise-{ex}-2"', self.page(ex))
+
+    def test_round_two_starts_from_the_code_he_sent(self):
+        ex = service.create_exercise(self.conn, "T", "B", code="given = 0")
+        service.kid_submit(self.conn, ex, "mine = 1", None)
+        asyncio.run(service.run_review(self.conn, FakeReviewer(), ex, "m", 50, LADDER))
+        service.send_feedback(self.conn, ex, ["Rename x.", "Name it."])
+        self.assertIn('aria-describedby="code-hint">mine = 1</textarea>', self.page(ex))
+
+    def test_no_editor_when_there_is_nothing_to_write(self):
+        ex = service.create_exercise(self.conn, "T", "B")
+        service.kid_submit(self.conn, ex, "x = 1", None)
+        page = self.page(ex)
+        self.assertNotIn("editor.js", page)
+        self.assertNotIn("codemirror.css", page)
+
+
+if __name__ == "__main__":'''
+assert s.count(a)==1; s=s.replace(a,b)
+s=s.replace("import bz2\n","import asyncio\nimport bz2\n")
+open(p,'w').write(s)
+EOF
+grep -n "def create_exercise" -A4 src/coding_teacher/service.py
+```
+
+## 2026-12-09 07:26:50 — Run the IDE tests
+
+```bash
+sed -i 's/^from tests.test_web import LADDER, WebTestCase$/from tests.test_web import WebTestCase/; s/^from tests.support import FakeReviewer$/from tests.support import LADDER, FakeReviewer/' tests/test_ide.py && uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -15
+```
+
+## 2026-12-09 07:26:57 — Fix the round numbers in the new test
+
+```bash
+sed -i 's/data-draft="exercise-{ex}-1"/data-draft="exercise-{ex}-0"/; s/data-draft="exercise-{ex}-2"/data-draft="exercise-{ex}-1"/' tests/test_ide.py && uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -3
+```
+
+## 2026-12-09 07:27:03 — Find the server helper in the spike
+
+```bash
+grep -n "return server\|^def \|serve()" sim/ide/spike.py
+```
+
+## 2026-12-09 07:27:15 — Write and run the editor browser check
+
+```bash
+sed -i '36s/return server/return case/' sim/ide/spike.py && sed -n 28,40p sim/ide/spike.py && cat > sim/ide/editor_check.py <<'EOF'
+"""The editor on the real exercise page, in headless Chrome (throwaway database,
+dummy passwords, no AI key):
+
+    uv run --with playwright python sim/ide/editor_check.py
+
+Checks: the given program is in the editor, Tab indents 4 spaces, Esc then Tab
+leaves the editor, a draft survives a reload (and says so), the sent code is what
+he typed, and no console errors. Screenshots go to sim/screenshots/ide/.
+"""
+
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from spike import BASE, SHOTS, serve  # noqa: E402
+
+from coding_teacher import service  # noqa: E402
+from tests.test_web import PASSWORD  # noqa: E402
+
+
+def code(page):
+    return page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()")
+
+
+def main() -> int:
+    case = serve()
+    ex = service.create_exercise(case.conn, "Grades", "Add a line that prints the total.",
+                                 code="total = 0\nfor n in [1, 2]:\n    total = total + n")
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    problems, results = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_context(viewport={"width": 1100, "height": 900}).new_page()
+        page.on("console", lambda m: m.type in ("error", "warning")
+                and "status of 404" not in m.text and problems.append(f"console: {m.text[:160]}"))
+        page.on("pageerror", lambda e: problems.append(f"page error: {e}"))
+        page.goto(BASE + "/login")
+        page.fill("#username", "kid")
+        page.fill("#password", PASSWORD)
+        page.click("button[type=submit]")
+        page.goto(f"{BASE}/kid/exercise/{ex}")
+
+        results.append("given program in the editor: " + str(code(page).startswith("total = 0")))
+        hint = page.inner_text("#code-hint")
+        results.append("hint: " + hint)
+        page.click(".CodeMirror-line >> nth=2")
+        page.keyboard.press("End")
+        page.keyboard.press("Enter")  # Python mode keeps the 4-space indent
+        page.keyboard.press("Shift+Tab")  # back to the start of the line
+        page.keyboard.type("print(total)")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Tab")
+        page.keyboard.type("# indented")
+        results.append("after typing: " + repr(code(page)))
+
+        page.keyboard.press("Escape")
+        page.keyboard.press("Tab")
+        focused = page.evaluate("() => document.activeElement.id || document.activeElement.tagName")
+        results.append("Esc then Tab moves focus to: " + focused)
+
+        page.reload()
+        page.wait_for_selector(".CodeMirror")
+        kept = code(page)
+        results.append("after reload, draft kept: " + str("print(total)" in kept))
+        results.append("note: " + page.inner_text(".draft-note"))
+        page.screenshot(path=str(SHOTS / "editor-1-draft.png"), full_page=True)
+
+        page.click("button.primary")
+        page.wait_for_load_state()
+        sent = service.submissions_for(case.conn, ex)[-1].code
+        results.append("sent code equals the editor: " + str(sent == kept))
+        drafts = page.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('draft-'))")
+        results.append("drafts left after sending: " + repr(drafts))
+        browser.close()
+    print("\n".join(results))
+    print("PROBLEMS:" if problems else "No console errors.")
+    print("\n".join(problems))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF
+timeout 200 uv run -q --with playwright python sim/ide/editor_check.py 2>&1 | tail -20
+```
+
+## 2026-12-09 07:27:22 — Show the sent code next to the editor's
+
+```bash
+sed -i 's/        results.append("sent code equals the editor: " + str(sent == kept))/        results.append("sent code equals the editor: " + str(sent == kept) + f" sent={sent!r}")/' sim/ide/editor_check.py && timeout 200 uv run -q --with playwright python sim/ide/editor_check.py 2>&1 | grep sent
+```
+
+## 2026-12-09 07:27:30 — Compare without CRLF; check if the server normalizes newlines
+
+```bash
+sed -i 's/        results.append("sent code equals the editor: " + str(sent == kept) + f" sent={sent!r}")/        # Browsers send a textarea with \\r\\n line ends (the plain box did too).\n        results.append("sent code equals the editor: " + str(sent.replace("\\r\\n", "\\n") == kept))/' sim/ide/editor_check.py && grep -n "r.n" sim/ide/editor_check.py && timeout 200 uv run -q --with playwright python sim/ide/editor_check.py 2>&1 | tail -9 && git stash -q && grep -rn '\\r' src/coding_teacher/web/app.py src/coding_teacher/service.py | head -3; git stash pop -q
+```
+
+## 2026-12-09 07:27:38 — Rerun the spike, full suite and ruff
+
+```bash
+timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1 | tail -4; uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise tests/test_ide.py sim/ide/*.py
+```
+
+## 2026-12-09 07:28:31 — Apply ruff fixes and recheck
+
+```bash
+uvx ruff check -q --fix --select I001,RUF100 tests/test_ide.py sim/ide/editor_check.py; uvx ruff check --output-format=concise tests/test_ide.py sim/ide/*.py && uv run python -m unittest tests.test_ide 2>&1 | tail -1
+```
+
+## 2026-12-09 07:30:45 — Commit IDE step 2
+
+```bash
+git status --short && git add sim/COMMANDS.md sim/ide src/coding_teacher/web/static/editor.js src/coding_teacher/web/static/ide.js src/coding_teacher/web/templates/kid/exercise.html src/coding_teacher/web/templates/kid/try.html tests/test_ide.py && git commit -q -F - <<'EOF'
+IDE step 2: the code editor on the exercise page
+
+- editor.js: CodeMirror 5 on textarea#code: line numbers, 4-space Tab and
+  Shift+Tab, bracket matching (no auto-close), Esc then Tab leaves the box.
+- Drafts kept in localStorage per exercise and round, restored with a note,
+  cleared on send.
+- Round 2 starts from the code he sent instead of an empty box.
+- ide.js now uses the editor from editor.js; /kid/try loads both.
+- Without JS the plain textarea works as before.
+- sim/ide/editor_check.py drives it in Chrome. 4 new tests (503 total).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -1 && git status --short
+```
