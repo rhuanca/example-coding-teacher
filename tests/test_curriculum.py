@@ -466,3 +466,49 @@ class MilestoneNameTest(unittest.TestCase):
             if level.capstone:
                 self.assertEqual(len(level.milestone_names), len(c.milestones(level.capstone)),
                                  level.id)
+
+
+class WordsTest(unittest.TestCase):
+    """`words`: what Ctrl+Space offers in the kid's editor."""
+
+    def states(self, ladder, started=()):
+        return {s.id: c.SkillState(c.Status.IN_PROGRESS if s.id in started
+                                   else c.Status.NOT_STARTED) for s in ladder.skills}
+
+    def test_words_are_python_names(self):
+        ladder = c.parse_ladder(broken(SMALL, 'keywords = ["x"]',
+                                       'keywords = ["x"]\n  words = ["print", "input"]'))
+        self.assertEqual(ladder.skill("one").words, ("print", "input"))
+        self.assertEqual(ladder.skill("two").words, ())
+        for bad in ('["count = count + 1"]', '["for item"]', '"print"', '[3]'):
+            with self.subTest(bad), self.assertRaisesRegex(c.LadderError,
+                                                           "skill one: words must be a list"):
+                c.parse_ladder(broken(SMALL, 'keywords = ["x"]', f'keywords = ["x"]\n  words = {bad}'))
+        with self.assertRaisesRegex(c.LadderError, "skill one: a word is in words twice"):
+            c.parse_ladder(broken(SMALL, 'keywords = ["x"]', 'keywords = ["x"]\n  words = ["a", "a"]'))
+
+    def test_only_words_of_started_skills_and_the_current_one(self):
+        ladder = service.load_ladder()
+        nothing = c.taught_words(ladder, self.states(ladder))
+        self.assertEqual(nothing, [])
+        first = dict(c.taught_words(ladder, self.states(ladder), current="print_input"))
+        self.assertEqual(first, {"print": ladder.skill("print_input").can_do,
+                                 "input": ladder.skill("print_input").can_do})
+        level_1 = [s.id for s in ladder.level("L1").skills]
+        words = dict(c.taught_words(ladder, self.states(ladder, level_1)))
+        self.assertIn("range", words)
+        self.assertNotIn("def", words, "def comes at Level 4")
+        self.assertNotIn("while", words)
+
+    def test_a_word_keeps_the_line_of_the_first_skill_that_teaches_it(self):
+        ladder = c.parse_ladder(broken(broken(SMALL, 'keywords = ["x"]',
+                                              'keywords = ["x"]\n  words = ["if"]'),
+                                       'keywords = ["if"]', 'keywords = ["if"]\n  words = ["if"]'))
+        words = c.taught_words(ladder, self.states(ladder, {"one", "two"}))
+        self.assertEqual(words, [("if", "I can do one.")])
+
+    def test_shipped_words(self):
+        ladder = service.load_ladder()
+        every = [w for s in ladder.skills for w in s.words]
+        self.assertIn("print", every)
+        self.assertEqual(ladder.skill("def_basic").words, ("def",))

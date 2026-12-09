@@ -208,5 +208,50 @@ class ExerciseEditorTest(WebTestCase):
         self.assertNotIn("codemirror.css", page)
 
 
+class CompletionTest(WebTestCase):
+    def page(self, exercise_id):
+        return self.login("kid").get(f"/kid/exercise/{exercise_id}").text
+
+    def test_on_by_default_and_the_parent_can_switch_it_off(self):
+        self.assertTrue(service.completion_on(self.conn))
+        service.set_completion(self.conn, False)
+        self.assertFalse(service.completion_on(self.conn))
+        service.set_completion(self.conn, True)
+        self.assertTrue(service.completion_on(self.conn))
+
+    def test_the_page_carries_the_words_of_this_skill(self):
+        page = self.page(service.create_exercise(self.conn, "T", "B", skill_id="print_input"))
+        self.assertIn('<script type="application/json" id="taught-words">', page)
+        self.assertIn('["print", "I can show text with print', page)
+        self.assertNotIn('"def"', page)
+        self.assertIn("addon/hint/show-hint.js", page)
+        self.assertIn("addon/hint/show-hint.css", page)
+
+    def test_switched_off_the_page_has_no_words(self):
+        service.set_completion(self.conn, False)
+        page = self.page(service.create_exercise(self.conn, "T", "B", skill_id="print_input"))
+        self.assertNotIn("taught-words", page)
+        self.assertNotIn("show-hint", page)
+        self.assertIn("/static/editor.js", page, "the editor stays")
+
+    def test_the_switch_on_the_plan_page(self):
+        dad = self.login("dad")
+        self.assertIn("Now: <strong>on</strong>", dad.get("/parent/plan").text)
+        token = self.csrf(dad, "/parent/plan")
+        r = dad.post("/parent/plan/completion", data={"_csrf": token, "completion": "off"})
+        self.assertEqual(r.status_code, 303)
+        self.assertFalse(service.completion_on(self.conn))
+        self.assertIn("Now: <strong>off</strong>", dad.get("/parent/plan").text)
+        dad.post("/parent/plan/completion", data={"_csrf": token, "completion": "on"})
+        self.assertTrue(service.completion_on(self.conn))
+
+    def test_only_the_parent_switches_it(self):
+        kid = self.login("kid")
+        r = kid.post("/parent/plan/completion",
+                     data={"_csrf": self.csrf(kid, "/kid"), "completion": "off"})
+        self.assertNotEqual(r.status_code, 303)
+        self.assertTrue(service.completion_on(self.conn))
+
+
 if __name__ == "__main__":
     unittest.main()

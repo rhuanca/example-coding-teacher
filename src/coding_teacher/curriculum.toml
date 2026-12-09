@@ -18,6 +18,9 @@
 #   - `can_do` is shown to the kid as written: literal, starts with "I can".
 #   - `example` (optional): a few lines of code that show the skill. The kid
 #     sees it under "Words and an example", and on the "Coming next" card.
+#   - `words` (optional): the Python names this skill teaches, one word each.
+#     In the editor, Ctrl+Space offers the words of the skills he has started,
+#     with the skill's "I can" line. Nothing from skills still ahead of him.
 #   - `max_lines` is about how long the capstone program of this level is.
 #   - `capstone` is split into milestones; each milestone is a program that runs.
 #   - `milestone_names` (optional): one short name per milestone, for the kid's
@@ -53,6 +56,7 @@ max_lines = 20
   title = "print and input"
   can_do = "I can show text with print and ask a question with input."
   keywords = ["print", "input"]
+  words = ["print", "input"]
   example = '''
 name = input("What is your name? ")
 print("Hello", name)'''
@@ -63,6 +67,7 @@ print("Hello", name)'''
   title = "variables"
   can_do = "I can keep a value in a variable and change it."
   keywords = ["=", "int", "str"]
+  words = ["int", "str"]
   example = '''
 score = 10
 score = score + 5
@@ -74,6 +79,7 @@ print(score)'''
   title = "for loops with range"
   can_do = "I can repeat code with for and range."
   keywords = ["for", "range"]
+  words = ["for", "in", "range"]
   example = '''
 for n in range(3):
     print("Step", n)'''
@@ -84,6 +90,7 @@ for n in range(3):
   title = "if and else"
   can_do = "I can choose what the program does with if and else."
   keywords = ["if", "else", "==", "<", ">"]
+  words = ["if", "else"]
   example = '''
 age = 9
 if age > 7:
@@ -97,6 +104,7 @@ else:
   title = "simple and"
   can_do = "I can check two things at once with and."
   keywords = ["and"]
+  words = ["and"]
   example = '''
 if age > 7 and height > 120:
     print("You can ride")'''
@@ -140,6 +148,7 @@ print(f"Hello {name}, you have {3 + 2} points")'''
   title = "elif"
   can_do = "I can choose between more than two cases with elif."
   keywords = ["if", "elif", "else"]
+  words = ["elif"]
   example = '''
 if score > 90:
     print("A")
@@ -154,6 +163,7 @@ else:
   title = "and, or, not"
   can_do = "I can join conditions with and, or and not."
   keywords = ["and", "or", "not", "True", "False"]
+  words = ["or", "not", "True", "False"]
   example = '''
 if day == "Sat" or day == "Sun":
     print("Weekend")
@@ -202,6 +212,7 @@ print(total)'''
   title = "while loops"
   can_do = "I can repeat code while a condition is True."
   keywords = ["while", "condition"]
+  words = ["while"]
   example = '''
 n = 1
 while n < 100:
@@ -214,6 +225,7 @@ print(n)'''
   title = "break"
   can_do = "I can stop a loop early with break."
   keywords = ["break", "while True"]
+  words = ["break"]
   example = '''
 while True:
     answer = input("Type stop: ")
@@ -226,6 +238,7 @@ while True:
   title = "random numbers"
   can_do = "I can make the computer choose a random number."
   keywords = ["import random", "random.randint", "random.choice"]
+  words = ["import", "random", "randint", "choice"]
   example = '''
 import random
 number = random.randint(1, 6)
@@ -249,6 +262,7 @@ milestone_names = [
   title = "making a function"
   can_do = "I can make my own function with def and call it."
   keywords = ["def", "call", "()"]
+  words = ["def"]
   example = '''
 def say_hello():
     print("Hello")
@@ -273,6 +287,7 @@ greet("Sam")'''
   title = "return"
   can_do = "I can send a value back from a function with return."
   keywords = ["return"]
+  words = ["return"]
   example = '''
 def double(n):
     return n * 2
@@ -296,6 +311,7 @@ milestone_names = [
   title = "adding and removing"
   can_do = "I can add and remove items in a list."
   keywords = ["append", "remove", "pop"]
+  words = ["append", "remove", "pop"]
   example = '''
 pets = ["cat"]
 pets.append("dog")
@@ -308,6 +324,7 @@ print(pets)'''
   title = "len and in"
   can_do = "I can count the items in a list and check if an item is in it."
   keywords = ["len", "in"]
+  words = ["len"]
   example = '''
 pets = ["cat", "dog"]
 print(len(pets))
@@ -367,6 +384,7 @@ while True:
   title = "checking what the user types"
   can_do = "I can ask again until the user types something valid."
   keywords = ["isdigit", "while", "input"]
+  words = ["isdigit"]
   example = '''
 text = input("A number: ")
 while not text.isdigit():
@@ -403,6 +421,7 @@ milestone_names = [
   title = "text methods"
   can_do = "I can change text with upper, lower, strip and split."
   keywords = ["upper", "lower", "strip", "split"]
+  words = ["upper", "lower", "strip", "split"]
   example = '''
 text = "  Hello World "
 print(text.strip().lower())
@@ -492,6 +511,7 @@ ages["Leo"] = 7'''
   title = "looping over a dictionary"
   can_do = "I can go through every key and value of a dictionary."
   keywords = ["for key in d", "items"]
+  words = ["items"]
   example = '''
 for name, age in ages.items():
     print(name, age)'''
@@ -526,6 +546,7 @@ milestone_names = [
   title = "planning with functions"
   can_do = "I can plan a program as a list of functions before I write it."
   keywords = ["plan", "def", "main", "pass"]
+  words = ["pass"]
   example = '''
 def ask_move():
     pass

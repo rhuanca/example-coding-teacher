@@ -27,7 +27,7 @@ def code(page):
 def main() -> int:
     case = serve()
     ex = service.create_exercise(case.conn, "Grades", "Add a line that prints the total.",
-                                 code="total = 0\nfor n in [1, 2]:\n    total = total + n")
+                                 skill_id="for_range", code="total = 0\nfor n in [1, 2]:\n    total = total + n")
     SHOTS.mkdir(parents=True, exist_ok=True)
     problems, results = [], []
     with sync_playwright() as p:
@@ -54,6 +54,35 @@ def main() -> int:
         page.keyboard.press("Tab")
         page.keyboard.type("# indented")
         results.append("after typing: " + repr(code(page)))
+
+        # Ctrl+Space: taught words with their "I can" line, and his own names.
+        page.keyboard.press("Enter")
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.type("t")
+        page.keyboard.press("Control+Space")
+        page.wait_for_selector(".CodeMirror-hints")
+        results.append("Ctrl+Space after 't': " + repr(page.inner_text(".CodeMirror-hints")))
+        page.screenshot(path=str(SHOTS / "editor-2-words.png"), full_page=True)
+        page.keyboard.press("Enter")
+        page.keyboard.type(" = ")
+        page.keyboard.type("r")
+        page.keyboard.press("Control+Space")
+        page.wait_for_selector(".CodeMirror-hints")
+        results.append("Ctrl+Space after 'r': " + repr(page.inner_text(".CodeMirror-hints")))
+        page.screenshot(path=str(SHOTS / "editor-3-taught.png"), full_page=True)
+        page.keyboard.press("Escape")
+        results.append("list closed by Esc: " + str(page.locator(".CodeMirror-hints").count() == 0))
+        page.keyboard.type("x")
+        page.keyboard.press("Control+Space")
+        results.append("nothing found: " + repr(page.inner_text(".CodeMirror-hints")))
+        page.keyboard.press("Escape")
+        page.keyboard.press("Backspace")
+        page.keyboard.press("Backspace")
+        page.keyboard.type("w")
+        page.keyboard.press("Control+Space")
+        results.append("'while' is not offered yet: " + repr(page.inner_text(".CodeMirror-hints")))
+        page.keyboard.press("Escape")
+        results.append("after words: " + repr(code(page)))
 
         page.keyboard.press("Escape")
         page.keyboard.press("Tab")

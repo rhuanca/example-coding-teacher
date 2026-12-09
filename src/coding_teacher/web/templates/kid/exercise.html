@@ -4,6 +4,7 @@
 {% set editing = not exercise.answered and exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
 {% block head %}
   {% if editing %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/lib/codemirror.css">{% endif %}
+  {% if editing and words is not none %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.css">{% endif %}
 {% endblock %}
 
 {% from "_macros.html" import numbered, aid, trace_table %}
@@ -218,6 +219,10 @@
 <script src="/static/vendor/codemirror-5.65.20/lib/codemirror.js"></script>
 <script src="/static/vendor/codemirror-5.65.20/mode/python/python.js"></script>
 <script src="/static/vendor/codemirror-5.65.20/addon/edit/matchbrackets.js"></script>
+{% if words is not none %}
+<script type="application/json" id="taught-words">{{ words|tojson }}</script>
+<script src="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.js"></script>
+{% endif %}
 <script src="/static/editor.js"></script>
 {% elif exercise.status != Status.DONE %}
   <p class="card status">{{ waiting_text }}</p>

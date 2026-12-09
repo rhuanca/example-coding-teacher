@@ -5947,3 +5947,629 @@ Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
 EOF
 git log --oneline -1 && git status --short
 ```
+
+## 2026-12-09 07:30:50 — Check what is left uncommitted
+
+```bash
+git status --short
+```
+
+## 2026-12-09 07:31:05 — Survey skills, keywords and schema migrations
+
+```bash
+grep -n "class Skill" -A30 src/coding_teacher/curriculum.py | head -50; grep -n "_SKILL_KEYS\|keywords" src/coding_teacher/curriculum.py | head -20; ls src/coding_teacher/*.sql src/coding_teacher/**/*.sql 2>/dev/null; grep -n "schema_\|SCHEMA_VERSION\|user_version" src/coding_teacher/db.py | head -20
+```
+
+## 2026-12-09 07:31:08 — Find the curriculum loader, checker, and last schema
+
+```bash
+uv run python - <<'EOF'
+from coding_teacher import curriculum
+import inspect
+print([n for n in dir(curriculum) if 'load' in n.lower()])
+EOF
+grep -n "^def load\|def check\|check-curriculum\|check_curriculum" src/coding_teacher/curriculum.py src/coding_teacher/cli.py | head; cat src/coding_teacher/schema_7.sql
+```
+
+## 2026-12-09 07:31:10 — Read the skill parser and check-curriculum
+
+```bash
+sed -n 80,200p src/coding_teacher/curriculum.py; sed -n 155,200p src/coding_teacher/cli.py
+```
+
+## 2026-12-09 07:31:13 — List every skill with its keywords
+
+```bash
+uv run python - <<'EOF'
+from coding_teacher import service
+l = service.load_ladder()
+for lv in l.levels:
+    print("##", lv.id, lv.title)
+    for s in lv.skills:
+        print(f"  {s.id}: {s.can_do} | {list(s.keywords)}")
+EOF
+grep -n "keywords" src/coding_teacher/curriculum.toml | head -3; grep -n "^\[\[level.skill\]\]" -A5 src/coding_teacher/curriculum.toml | head -14
+```
+
+## 2026-12-09 07:31:33 — Survey the parent Plan page and service helpers
+
+```bash
+grep -n '"/parent/plan' src/coding_teacher/web/app.py; grep -n "<h2\|<form" src/coding_teacher/web/templates/parent/plan.html | head -20; grep -n "project_marks" src/coding_teacher/service.py | head -5; grep -n "def skill_states" -A3 src/coding_teacher/service.py
+```
+
+## 2026-12-09 07:31:36 — Read the plan route, template top, marks service and db tests
+
+```bash
+sed -n 580,625p src/coding_teacher/web/app.py; sed -n 1,30p src/coding_teacher/web/templates/parent/plan.html; sed -n 330,352p src/coding_teacher/service.py; grep -n "schema_7\|SCHEMA_VERSION\|user_version" tests/test_db.py | head
+```
+
+## 2026-12-09 07:31:53 — Add words to skills and taught_words()
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/curriculum.py'; s=open(p).read()
+reps=[
+('''    level_id: str
+    example: str = ""  # a few lines of code that show the skill (optional)
+''','''    level_id: str
+    example: str = ""  # a few lines of code that show the skill (optional)
+    words: tuple[str, ...] = ()  # Python names this skill teaches: offered by Ctrl+Space
+'''),
+('''_SKILL_KEYS = {"id", "title", "can_do", "keywords", "steps", "example"}''',
+ '''_SKILL_KEYS = {"id", "title", "can_do", "keywords", "steps", "example", "words"}'''),
+('''    example = raw.get("example", "")
+    if not isinstance(example, str):
+        raise LadderError(f"{where}: example must be text")
+    return Skill(skill_id, _text(raw, "title", where), _text(raw, "can_do", where),
+                 tuple(keywords), tuple(steps), level_id, example.strip("\\n"))''',
+'''    example = raw.get("example", "")
+    if not isinstance(example, str):
+        raise LadderError(f"{where}: example must be text")
+    words = raw.get("words", [])
+    if not isinstance(words, list) or not all(isinstance(w, str) and w.isidentifier()
+                                              for w in words):
+        raise LadderError(f"{where}: words must be a list of Python names, such as "
+                          "[\\"print\\", \\"input\\"]")
+    if len(set(words)) != len(words):
+        raise LadderError(f"{where}: a word is in words twice")
+    return Skill(skill_id, _text(raw, "title", where), _text(raw, "can_do", where),
+                 tuple(keywords), tuple(steps), level_id, example.strip("\\n"), tuple(words))'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+a='''# ---------- progress ----------
+'''
+b='''# ---------- words for completion ----------
+
+def taught_words(ladder: Ladder, states: dict[str, "SkillState"],
+                 current: str | None = None) -> list[tuple[str, str]]:
+    """The words of the skills he has started (and of `current`, the skill of the
+    exercise in front of him), each with the "I can" line of the first skill that
+    teaches it. In ladder order. Nothing from skills still ahead of him."""
+    words: dict[str, str] = {}
+    for skill in ladder.skills:
+        if skill.id == current or states[skill.id].status is not Status.NOT_STARTED:
+            for word in skill.words:
+                words.setdefault(word, skill.can_do)
+    return list(words.items())
+
+
+# ---------- progress ----------
+'''
+assert s.count(a)==1; s=s.replace(a,b)
+open(p,'w').write(s)
+
+words = {
+ "print_input": ["print", "input"], "variables": ["int", "str"], "for_range": ["for", "in", "range"],
+ "if_else": ["if", "else"], "simple_and": ["and"], "elif": ["elif"],
+ "compound_conditions": ["or", "not", "True", "False"], "while_loop": ["while"], "break": ["break"],
+ "random": ["import", "random", "randint", "choice"], "def_basic": ["def"], "return_values": ["return"],
+ "list_change": ["append", "remove", "pop"], "len_in": ["len"], "input_validation": ["isdigit"],
+ "string_methods": ["upper", "lower", "strip", "split"], "dict_loops": ["items"], "plan_functions": ["pass"],
+}
+p='src/coding_teacher/curriculum.toml'; lines=open(p).read().split("\n")
+out=[]; cur=None; done=set()
+for line in lines:
+    st=line.strip()
+    if st.startswith("id = ") and cur is None or st.startswith("id = "):
+        cur=st.split("=",1)[1].strip().strip('"')
+    out.append(line)
+    if st.startswith("keywords = ") and cur in words:
+        indent=line[:len(line)-len(line.lstrip())]
+        out.append(indent+"words = ["+", ".join(f'"{w}"' for w in words[cur])+"]")
+        done.add(cur)
+assert done==set(words), set(words)-done
+open(p,'w').write("\n".join(out))
+EOF
+git diff --stat src/coding_teacher/curriculum.toml; sed -n 50,60p src/coding_teacher/curriculum.toml; grep -n "^#.*keywords\|keywords.*:" src/coding_teacher/curriculum.toml | head -5; uv run teacher check-curriculum | tail -1
+```
+
+## 2026-12-09 07:31:56 — Read the curriculum file's header comments
+
+```bash
+sed -n 1,48p src/coding_teacher/curriculum.toml | grep -n "#" | head -30
+```
+
+## 2026-12-09 07:32:03 — Document words; add settings table and completion setting
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/curriculum.toml'; s=open(p).read()
+a='''#   - `max_lines` is about how long'''
+b='''#   - `words` (optional): the Python names this skill teaches, one word each.
+#     In the editor, Ctrl+Space offers the words of the skills he has started,
+#     with the skill's "I can" line. Nothing from skills still ahead of him.
+#   - `max_lines` is about how long'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+cat > src/coding_teacher/schema_8.sql <<'EOF'
+-- Schema version 8: settings the parent changes on the web pages.
+-- Applied after schema_7.sql, in one transaction.
+BEGIN;
+
+-- One row per setting; no row means the default (see service.py).
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+PRAGMA user_version = 8;
+COMMIT;
+EOF
+sed -i 's/                "schema_6.sql", "schema_7.sql"\]/                "schema_6.sql", "schema_7.sql", "schema_8.sql"]/' src/coding_teacher/db.py && grep -n schema_8 src/coding_teacher/db.py && python3 - <<'EOF'
+p='/home/renanhuanca/src-mydev/example-coding-teacher/src/coding_teacher/service.py'; s=open(p).read()
+a='''def project_marks(conn: sqlite3.Connection) -> set[str]:'''
+b='''def completion_on(conn: sqlite3.Connection) -> bool:
+    """Whether Ctrl+Space offers words in the kid's editor (on unless the parent
+    switched it off)."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'completion'").fetchone()
+    return row is None or row[0] == "on"
+
+
+def set_completion(conn: sqlite3.Connection, on: bool) -> None:
+    with conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('completion', ?) "
+                     "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                     ("on" if on else "off",))
+
+
+def project_marks(conn: sqlite3.Connection) -> set[str]:'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+```
+
+## 2026-12-09 07:32:16 — Pass words to kid pages; add the Plan switch
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/app.py'; s=open(p).read()
+reps=[
+('''            problem=problem,
+            code=code,
+        )
+''','''            problem=problem,
+            code=code,
+            words=kid_words(exercise.skill_id),
+        )
+'''),
+('''    def kid_exercise_page(request: Request''','''    def kid_words(current: str | None = None) -> list[tuple[str, str]] | None:
+        """The words Ctrl+Space offers him, or None when the parent switched it off."""
+        if not service.completion_on(conn):
+            return None
+        return curriculum.taught_words(ladder, service.skill_states(conn, ladder), current)
+
+    def kid_exercise_page(request: Request'''),
+('''        return render(request, "kid/try.html", sample=TRY_SAMPLE)''',
+ '''        return render(request, "kid/try.html", sample=TRY_SAMPLE, words=kid_words())'''),
+('''                      skipped_projects=service.project_marks(conn),
+                      milestones=curriculum.milestones)
+''','''                      skipped_projects=service.project_marks(conn),
+                      milestones=curriculum.milestones,
+                      completion=service.completion_on(conn))
+
+    @app.post("/parent/plan/completion", dependencies=[parent_only])
+    async def parent_completion(request: Request, form: FormData = form_dep):
+        on = str(form.get("completion", "")) == "on"
+        service.set_completion(conn, on)
+        return redirect("/parent/plan#editor", request,
+                        "Ctrl+Space now offers words." if on
+                        else "Ctrl+Space now offers nothing.")
+'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+
+p='src/coding_teacher/web/templates/parent/plan.html'; s=open(p).read()
+a='''{% for level in ladder.levels %}'''
+b='''<section class="card" id="editor">
+  <h2>Words in his editor</h2>
+  <p>When he presses Ctrl+Space, the editor offers the Python words of the skills he has
+    started, and the names in his own program. Nothing from skills ahead of him, and no AI.</p>
+  <form method="post" action="/parent/plan/completion" class="inline">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {% if completion %}
+    <p>Now: <strong>on</strong>.
+      <button type="submit" name="completion" value="off" class="quiet">Switch it off</button></p>
+    {% else %}
+    <p>Now: <strong>off</strong>. Ctrl+Space does nothing.
+      <button type="submit" name="completion" value="on" class="quiet">Switch it on</button></p>
+    {% endif %}
+  </form>
+</section>
+
+{% for level in ladder.levels %}'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+
+words_block='''{% if words is not none %}
+<script type="application/json" id="taught-words">{{ words|tojson }}</script>
+<script src="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.js"></script>
+{% endif %}
+'''
+css='''  {% if words is not none %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.css">{% endif %}
+'''
+p='src/coding_teacher/web/templates/kid/exercise.html'; s=open(p).read()
+a='''<script src="/static/vendor/codemirror-5.65.20/addon/edit/matchbrackets.js"></script>
+<script src="/static/editor.js"></script>'''
+assert s.count(a)==1; s=s.replace(a, a.replace('<script src="/static/editor.js">', words_block+'<script src="/static/editor.js">'))
+a='''  {% if editing %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/lib/codemirror.css">{% endif %}
+'''
+assert s.count(a)==1; s=s.replace(a, a+css.replace("{% if words is not none %}","{% if editing and words is not none %}"))
+open(p,'w').write(s)
+
+p='src/coding_teacher/web/templates/kid/try.html'; s=open(p).read()
+a='''<script src="/static/vendor/codemirror-5.65.20/addon/edit/matchbrackets.js"></script>
+'''
+assert s.count(a)==1; s=s.replace(a, a+words_block)
+a='''  <link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/lib/codemirror.css">
+'''
+assert s.count(a)==1; s=s.replace(a, a+css)
+open(p,'w').write(s)
+EOF
+grep -n "csrf\b\|\"csrf\"" src/coding_teacher/web/app.py | head -3
+```
+
+## 2026-12-09 07:32:41 — Add Ctrl+Space completion and its style; run the suite
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/static/editor.js'; s=open(p).read()
+reps=[
+('''// - Esc, then Tab, leaves the editor (Tab alone indents).
+''','''// - Esc, then Tab, leaves the editor (Tab alone indents).
+// - Ctrl+Space (only then) offers words: the words he has been taught (from the
+//   page, #taught-words, each with its "I can" line) and the names in his program.
+//   No #taught-words on the page: the parent switched it off, Ctrl+Space does nothing.
+'''),
+('''  let escaped = false;  // Esc was the last key: the next Tab leaves the editor
+''','''  let escaped = false;  // Esc was the last key: the next Tab leaves the editor
+  const taughtData = document.getElementById("taught-words");
+  const taught = taughtData && window.CodeMirror.showHint ? JSON.parse(taughtData.textContent) : null;
+  const NAME_TYPES = ["variable", "variable-2", "def", "property"];
+
+  // The words that start with what he typed before the cursor.
+  function words(cm) {
+    const cursor = cm.getCursor();
+    const line = cm.getLine(cursor.line);
+    let start = cursor.ch;
+    let end = cursor.ch;
+    while (start > 0 && /\\w/.test(line.charAt(start - 1))) start -= 1;
+    while (end < line.length && /\\w/.test(line.charAt(end))) end += 1;
+    const typed = line.slice(start, cursor.ch).toLowerCase();
+    const found = new Map(taught);
+    cm.eachLine((handle) => {  // his names: not words in his text or comments
+      const n = cm.getLineNumber(handle);
+      for (const token of cm.getLineTokens(n)) {
+        const here = n === cursor.line && token.start === start;  // the word he is typing
+        if (!here && NAME_TYPES.includes(token.type) && !found.has(token.string)) {
+          found.set(token.string, "");
+        }
+      }
+    });
+    const list = [...found].filter(([word]) => word.toLowerCase().startsWith(typed))
+      .sort(([a], [b]) => a.localeCompare(b, "en", { sensitivity: "base" }))
+      .map(([word, canDo]) => ({
+        text: word,
+        render(element) {
+          const name = document.createElement("code");
+          name.textContent = word;
+          const about = document.createElement("span");
+          about.className = "hint-about";
+          about.textContent = canDo || "a name in your program";
+          element.append(name, about);
+        },
+      }));
+    if (list.length === 0) {
+      const none = line.slice(start, cursor.ch);
+      list.push({ text: none, displayText: `No word you know starts with "${none}".`,
+                  className: "hint-none" });
+    }
+    return { list, from: window.CodeMirror.Pos(cursor.line, start),
+             to: window.CodeMirror.Pos(cursor.line, end) };
+  }
+'''),
+('''      "Shift-Tab": (cm) => (escaped ? leave(cm, -1) : cm.indentSelection("subtract")),
+''','''      "Shift-Tab": (cm) => (escaped ? leave(cm, -1) : cm.indentSelection("subtract")),
+      "Ctrl-Space": (cm) => {
+        if (taught) cm.showHint({ hint: words, completeSingle: false });
+      },
+'''),
+('''  if (hint) hint.textContent = "Tab adds 4 spaces at the start of a line. To leave the box, press Esc, then Tab.";''',
+'''  if (hint) {
+    hint.textContent = "Tab adds 4 spaces at the start of a line. To leave the box, press Esc, then Tab."
+      + (taught ? " Ctrl+Space shows the Python words you know." : "");
+  }'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cat >> src/coding_teacher/web/static/style.css <<'EOF'
+
+/* Kid: the Ctrl+Space word list. Calm, readable, the word first. */
+.CodeMirror-hints { font-size: 1rem; border-radius: 0.5rem; padding: 0.25rem; max-height: 16rem; }
+.CodeMirror-hint { display: flex; gap: 1rem; align-items: baseline; padding: 0.3rem 0.6rem; color: inherit; }
+.CodeMirror-hint code { font-weight: 600; }
+.CodeMirror-hint .hint-about { color: var(--muted); font-size: 0.9rem; }
+li.CodeMirror-hint-active { background: #e4eef3; color: inherit; }
+li.CodeMirror-hint-active .hint-about { color: inherit; }
+.CodeMirror-hint.hint-none { color: var(--muted); }
+EOF
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"
+```
+
+## 2026-12-09 07:33:23 — Read the failing table-list test
+
+```bash
+grep -n "def test_creates_all_tables" -A14 tests/test_db.py
+```
+
+## 2026-12-09 07:33:28 — Add the settings table to the table list test
+
+```bash
+sed -i '23s/"exercise_drafts", "skill_marks", "project_marks"}/"exercise_drafts", "skill_marks", "project_marks", "settings"}/' tests/test_db.py && sed -n 22,23p tests/test_db.py
+```
+
+## 2026-12-09 07:33:34 — Find the test ladder and TOML fixtures
+
+```bash
+grep -n "^LADDER\|load_ladder" tests/support.py | head -3; grep -n "def parse_ladder\|MINIMAL\|^SMALL\|TOML = " tests/test_curriculum.py | head -5
+```
+
+## 2026-12-09 07:33:35 — See how curriculum tests write TOML
+
+```bash
+grep -n "parse_ladder(" tests/test_curriculum.py | head -5; grep -n "LadderError" -B3 tests/test_curriculum.py | head -20
+```
+
+## 2026-12-09 07:33:37 — Read the SMALL ladder fixture
+
+```bash
+sed -n 7,40p tests/test_curriculum.py; sed -n 365,375p tests/test_curriculum.py; grep -n "^def broken" -A4 tests/test_curriculum.py
+```
+
+## 2026-12-09 07:33:53 — Add words and completion tests; run them
+
+```bash
+cat >> tests/test_curriculum.py <<'EOF'
+
+
+class WordsTest(unittest.TestCase):
+    """`words`: what Ctrl+Space offers in the kid's editor."""
+
+    def states(self, ladder, started=()):
+        return {s.id: c.SkillState(c.Status.IN_PROGRESS if s.id in started
+                                   else c.Status.NOT_STARTED) for s in ladder.skills}
+
+    def test_words_are_python_names(self):
+        ladder = c.parse_ladder(broken(SMALL, 'keywords = ["x"]',
+                                       'keywords = ["x"]\n  words = ["print", "input"]'))
+        self.assertEqual(ladder.skill("one").words, ("print", "input"))
+        self.assertEqual(ladder.skill("two").words, ())
+        for bad in ('["count = count + 1"]', '["for item"]', '"print"', '[3]'):
+            with self.subTest(bad), self.assertRaisesRegex(c.LadderError,
+                                                           "skill one: words must be a list"):
+                c.parse_ladder(broken(SMALL, 'keywords = ["x"]', f'keywords = ["x"]\n  words = {bad}'))
+        with self.assertRaisesRegex(c.LadderError, "skill one: a word is in words twice"):
+            c.parse_ladder(broken(SMALL, 'keywords = ["x"]', 'keywords = ["x"]\n  words = ["a", "a"]'))
+
+    def test_only_words_of_started_skills_and_the_current_one(self):
+        ladder = service.load_ladder()
+        nothing = c.taught_words(ladder, self.states(ladder))
+        self.assertEqual(nothing, [])
+        first = dict(c.taught_words(ladder, self.states(ladder), current="print_input"))
+        self.assertEqual(first, {"print": ladder.skill("print_input").can_do,
+                                 "input": ladder.skill("print_input").can_do})
+        level_1 = [s.id for s in ladder.level("L1").skills]
+        words = dict(c.taught_words(ladder, self.states(ladder, level_1)))
+        self.assertIn("range", words)
+        self.assertNotIn("def", words, "def comes at Level 4")
+        self.assertNotIn("while", words)
+
+    def test_a_word_keeps_the_line_of_the_first_skill_that_teaches_it(self):
+        ladder = c.parse_ladder(broken(broken(SMALL, 'keywords = ["x"]',
+                                              'keywords = ["x"]\n  words = ["if"]'),
+                                       'keywords = ["if"]', 'keywords = ["if"]\n  words = ["if"]'))
+        words = c.taught_words(ladder, self.states(ladder, {"one", "two"}))
+        self.assertEqual(words, [("if", "I can do one.")])
+
+    def test_shipped_words(self):
+        ladder = service.load_ladder()
+        every = [w for s in ladder.skills for w in s.words]
+        self.assertIn("print", every)
+        self.assertEqual(ladder.skill("def_basic").words, ("def",))
+EOF
+python3 - <<'EOF'
+p='/home/renanhuanca/src-mydev/example-coding-teacher/tests/test_ide.py'; s=open(p).read()
+a='''
+
+if __name__ == "__main__":'''
+b='''
+
+class CompletionTest(WebTestCase):
+    def page(self, exercise_id):
+        return self.login("kid").get(f"/kid/exercise/{exercise_id}").text
+
+    def test_on_by_default_and_the_parent_can_switch_it_off(self):
+        self.assertTrue(service.completion_on(self.conn))
+        service.set_completion(self.conn, False)
+        self.assertFalse(service.completion_on(self.conn))
+        service.set_completion(self.conn, True)
+        self.assertTrue(service.completion_on(self.conn))
+
+    def test_the_page_carries_the_words_of_this_skill(self):
+        page = self.page(service.create_exercise(self.conn, "T", "B", skill_id="print_input"))
+        self.assertIn('<script type="application/json" id="taught-words">', page)
+        self.assertIn('["print", "I can show text with print', page)
+        self.assertNotIn('"def"', page)
+        self.assertIn("addon/hint/show-hint.js", page)
+        self.assertIn("addon/hint/show-hint.css", page)
+
+    def test_switched_off_the_page_has_no_words(self):
+        service.set_completion(self.conn, False)
+        page = self.page(service.create_exercise(self.conn, "T", "B", skill_id="print_input"))
+        self.assertNotIn("taught-words", page)
+        self.assertNotIn("show-hint", page)
+        self.assertIn("/static/editor.js", page, "the editor stays")
+
+    def test_the_switch_on_the_plan_page(self):
+        dad = self.login("dad")
+        self.assertIn("Now: <strong>on</strong>", dad.get("/parent/plan").text)
+        token = self.csrf(dad, "/parent/plan")
+        r = dad.post("/parent/plan/completion", data={"_csrf": token, "completion": "off"})
+        self.assertEqual(r.status_code, 303)
+        self.assertFalse(service.completion_on(self.conn))
+        self.assertIn("Now: <strong>off</strong>", dad.get("/parent/plan").text)
+        dad.post("/parent/plan/completion", data={"_csrf": token, "completion": "on"})
+        self.assertTrue(service.completion_on(self.conn))
+
+    def test_only_the_parent_switches_it(self):
+        kid = self.login("kid")
+        r = kid.post("/parent/plan/completion",
+                     data={"_csrf": self.csrf(kid, "/kid"), "completion": "off"})
+        self.assertNotEqual(r.status_code, 303)
+        self.assertTrue(service.completion_on(self.conn))
+
+
+if __name__ == "__main__":'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest tests.test_ide tests.test_curriculum tests.test_db 2>&1 | tail -25
+```
+
+## 2026-12-09 07:34:08 — Add Ctrl+Space to the browser check and run it
+
+```bash
+python3 - <<'EOF'
+p='sim/ide/editor_check.py'; s=open(p).read()
+reps=[('''    ex = service.create_exercise(case.conn, "Grades", "Add a line that prints the total.",
+                                 code=''','''    ex = service.create_exercise(case.conn, "Grades", "Add a line that prints the total.",
+                                 skill_id="for_range", code='''),
+('''        results.append("after typing: " + repr(code(page)))
+''','''        results.append("after typing: " + repr(code(page)))
+
+        # Ctrl+Space: taught words with their "I can" line, and his own names.
+        page.keyboard.press("Enter")
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.type("t")
+        page.keyboard.press("Control+Space")
+        page.wait_for_selector(".CodeMirror-hints")
+        results.append("Ctrl+Space after 't': " + repr(page.inner_text(".CodeMirror-hints")))
+        page.screenshot(path=str(SHOTS / "editor-2-words.png"), full_page=True)
+        page.keyboard.press("Enter")
+        page.keyboard.type(" = ")
+        page.keyboard.type("r")
+        page.keyboard.press("Control+Space")
+        page.wait_for_selector(".CodeMirror-hints")
+        results.append("Ctrl+Space after 'r': " + repr(page.inner_text(".CodeMirror-hints")))
+        page.keyboard.press("Escape")
+        results.append("list closed by Esc: " + str(page.locator(".CodeMirror-hints").count() == 0))
+        page.keyboard.type("x")
+        page.keyboard.press("Control+Space")
+        results.append("nothing found: " + repr(page.inner_text(".CodeMirror-hints")))
+        page.keyboard.press("Escape")
+        page.keyboard.press("Backspace")
+        page.keyboard.press("Backspace")
+        page.keyboard.type("w")
+        page.keyboard.press("Control+Space")
+        results.append("'while' is not offered yet: " + repr(page.inner_text(".CodeMirror-hints")))
+        page.keyboard.press("Escape")
+        results.append("after words: " + repr(code(page)))
+'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+timeout 200 uv run -q --with playwright python sim/ide/editor_check.py 2>&1 | tail -16
+```
+
+## 2026-12-09 07:34:19 — Find the page font
+
+```bash
+grep -n "font-family" src/coding_teacher/web/static/style.css | head -4
+```
+
+## 2026-12-09 07:34:24 — Use the page font for the hint line; rerun with a screenshot
+
+```bash
+sed -i 's/^.CodeMirror-hint .hint-about { color: var(--muted); font-size: 0.9rem; }/.CodeMirror-hint .hint-about { color: var(--muted); font-size: 0.9rem; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }/' src/coding_teacher/web/static/style.css && sed -i 's/^.CodeMirror-hint.hint-none { color: var(--muted); }/.CodeMirror-hint.hint-none { color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }/' src/coding_teacher/web/static/style.css && sed -i 's/        page.screenshot(path=str(SHOTS \/ "editor-2-words.png"), full_page=True)\n        page.keyboard.press("Enter")//' sim/ide/editor_check.py && python3 - <<'EOF'
+p='/home/renanhuanca/src-mydev/example-coding-teacher/sim/ide/editor_check.py'; s=open(p).read()
+a='''        results.append("Ctrl+Space after 'r': " + repr(page.inner_text(".CodeMirror-hints")))
+'''
+b=a+'''        page.screenshot(path=str(SHOTS / "editor-3-taught.png"), full_page=True)
+'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+timeout 200 uv run -q --with playwright python sim/ide/editor_check.py 2>&1 | tail -1
+```
+
+## 2026-12-09 07:34:30 — Rerun the editor check and show its output
+
+```bash
+timeout 200 uv run -q --with playwright python sim/ide/editor_check.py; echo "exit $?"
+```
+
+## 2026-12-09 07:34:35 — List the screenshots
+
+```bash
+uv run -q python - <<'EOF'
+# crop the screenshot around the editor for a quick look
+import struct, zlib
+EOF
+ls sim/screenshots/ide/
+```
+
+## 2026-12-09 07:34:40 — Run the suite, ruff, the spike, and check-curriculum
+
+```bash
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise src/coding_teacher/curriculum.py src/coding_teacher/service.py src/coding_teacher/db.py src/coding_teacher/web/app.py tests/test_ide.py tests/test_curriculum.py tests/test_db.py sim/ide/*.py; timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1 | tail -1; uv run teacher check-curriculum | tail -1
+```
+
+## 2026-12-09 07:35:34 — Show the spike's result
+
+```bash
+timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1 | tail -5; echo "exit $?"
+```
+
+## 2026-12-09 07:36:01 — Commit IDE step 3
+
+```bash
+git status --short && git add -A sim/COMMANDS.md sim/ide src/coding_teacher tests && git status --short | grep -v "^[AM] " ; git commit -q -F - <<'EOF'
+IDE step 3: Ctrl+Space offers the words he was taught (no AI)
+
+- curriculum.toml: optional `words` per skill (Python names only, checked by
+  the parser); 18 skills have them.
+- curriculum.taught_words: words of started skills and the current one, each
+  with the first teaching skill's "I can" line; nothing from skills ahead.
+- editor.js: Ctrl+Space only (completeSingle off), taught words plus names in
+  his program (not text or comments); says so when nothing matches.
+- Parent switch on the Plan page ("Words in his editor"), on by default;
+  stored in a new settings table (schema 8). Off: no words on the page.
+- test_db's table list now includes settings. 9 new tests (512 total).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -1; git status --short
+```

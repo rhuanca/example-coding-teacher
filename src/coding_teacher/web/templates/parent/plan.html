@@ -18,6 +18,22 @@
     different days. Then short reviews come after 2, 7 and 21 days, one a day at most.</p>
 </section>
 
+<section class="card" id="editor">
+  <h2>Words in his editor</h2>
+  <p>When he presses Ctrl+Space, the editor offers the Python words of the skills he has
+    started, and the names in his own program. Nothing from skills ahead of him, and no AI.</p>
+  <form method="post" action="/parent/plan/completion" class="inline">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {% if completion %}
+    <p>Now: <strong>on</strong>.
+      <button type="submit" name="completion" value="off" class="quiet">Switch it off</button></p>
+    {% else %}
+    <p>Now: <strong>off</strong>. Ctrl+Space does nothing.
+      <button type="submit" name="completion" value="on" class="quiet">Switch it on</button></p>
+    {% endif %}
+  </form>
+</section>
+
 {% for level in ladder.levels %}
 <details class="card level" id="{{ level.id }}" {% if level == current %}open{% endif %}>
   <summary>

@@ -10,7 +10,7 @@ from pathlib import Path
 
 # One file per schema version, applied in order. Each sets PRAGMA user_version.
 SCHEMA_FILES = ["schema.sql", "schema_2.sql", "schema_3.sql", "schema_4.sql", "schema_5.sql",
-                "schema_6.sql", "schema_7.sql"]
+                "schema_6.sql", "schema_7.sql", "schema_8.sql"]
 SCHEMA_VERSION = len(SCHEMA_FILES)
 
 

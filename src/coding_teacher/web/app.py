@@ -261,7 +261,7 @@ def create_app(
 
     @app.get("/kid/try")
     async def kid_try(request: Request, _: int = kid_only):
-        return render(request, "kid/try.html", sample=TRY_SAMPLE)
+        return render(request, "kid/try.html", sample=TRY_SAMPLE, words=kid_words())
 
     @app.get("/kid/path")
     async def kid_path(request: Request, _: int = kid_only):
@@ -351,6 +351,12 @@ def create_app(
         text = "" if count == 0 else ("1 new message" if count == 1 else f"{count} new messages")
         return PlainTextResponse(text)
 
+    def kid_words(current: str | None = None) -> list[tuple[str, str]] | None:
+        """The words Ctrl+Space offers him, or None when the parent switched it off."""
+        if not service.completion_on(conn):
+            return None
+        return curriculum.taught_words(ladder, service.skill_states(conn, ladder), current)
+
     def kid_exercise_page(request: Request, exercise: service.Exercise, problem: str = "",
                           code: str = "", status_code: int = 200) -> HTMLResponse:
         feedback = service.feedback_for(conn, exercise.id)
@@ -380,6 +386,7 @@ def create_app(
             final=is_final_submission(exercise.status, exercise.round),
             problem=problem,
             code=code,
+            words=kid_words(exercise.skill_id),
         )
 
     @app.get("/kid/exercise/{exercise_id}")
@@ -591,7 +598,16 @@ def create_app(
         return render(request, "parent/plan.html", states=states, known=known, skip=skip,
                       current=current, next_step=next_step_text(), projects=projects,
                       skipped_projects=service.project_marks(conn),
-                      milestones=curriculum.milestones)
+                      milestones=curriculum.milestones,
+                      completion=service.completion_on(conn))
+
+    @app.post("/parent/plan/completion", dependencies=[parent_only])
+    async def parent_completion(request: Request, form: FormData = form_dep):
+        on = str(form.get("completion", "")) == "on"
+        service.set_completion(conn, on)
+        return redirect("/parent/plan#editor", request,
+                        "Ctrl+Space now offers words." if on
+                        else "Ctrl+Space now offers nothing.")
 
     @app.post("/parent/plan/mark", dependencies=[parent_only])
     async def parent_mark(request: Request, form: FormData = form_dep):

@@ -332,6 +332,20 @@ def project_help(level_number: int) -> str:
     return PLAN_HELP if level_number <= 5 else NAMES_HELP if level_number <= 9 else NO_HELP
 
 
+def completion_on(conn: sqlite3.Connection) -> bool:
+    """Whether Ctrl+Space offers words in the kid's editor (on unless the parent
+    switched it off)."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'completion'").fetchone()
+    return row is None or row[0] == "on"
+
+
+def set_completion(conn: sqlite3.Connection, on: bool) -> None:
+    with conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('completion', ?) "
+                     "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                     ("on" if on else "off",))
+
+
 def project_marks(conn: sqlite3.Connection) -> set[str]:
     """Levels whose project the parent marked as not needed."""
     return {level_id for (level_id,) in conn.execute("SELECT level_id FROM project_marks")}

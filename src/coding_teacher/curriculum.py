@@ -51,6 +51,7 @@ class Skill:
     steps: tuple[str, ...]
     level_id: str
     example: str = ""  # a few lines of code that show the skill (optional)
+    words: tuple[str, ...] = ()  # Python names this skill teaches: offered by Ctrl+Space
 
 
 @dataclass(frozen=True)
@@ -82,7 +83,7 @@ class Ladder:
 # ---------- parsing ----------
 
 _LEVEL_KEYS = {"id", "title", "capstone", "max_lines", "skill", "milestone_names"}
-_SKILL_KEYS = {"id", "title", "can_do", "keywords", "steps", "example"}
+_SKILL_KEYS = {"id", "title", "can_do", "keywords", "steps", "example", "words"}
 
 
 def parse_ladder(text: str) -> Ladder:
@@ -153,8 +154,15 @@ def _parse_skill(raw: dict, level_id: str, where: str) -> Skill:
     example = raw.get("example", "")
     if not isinstance(example, str):
         raise LadderError(f"{where}: example must be text")
+    words = raw.get("words", [])
+    if not isinstance(words, list) or not all(isinstance(w, str) and w.isidentifier()
+                                              for w in words):
+        raise LadderError(f"{where}: words must be a list of Python names, such as "
+                          "[\"print\", \"input\"]")
+    if len(set(words)) != len(words):
+        raise LadderError(f"{where}: a word is in words twice")
     return Skill(skill_id, _text(raw, "title", where), _text(raw, "can_do", where),
-                 tuple(keywords), tuple(steps), level_id, example.strip("\n"))
+                 tuple(keywords), tuple(steps), level_id, example.strip("\n"), tuple(words))
 
 
 def _text(raw: dict, key: str, where: str, allow_empty: bool = False) -> str:
@@ -168,6 +176,21 @@ def _no_unknown_keys(raw: dict, allowed: set[str], where: str) -> None:
     unknown = sorted(set(raw) - allowed)
     if unknown:
         raise LadderError(f"{where}: unknown key {unknown[0]!r}")
+
+
+# ---------- words for completion ----------
+
+def taught_words(ladder: Ladder, states: dict[str, "SkillState"],
+                 current: str | None = None) -> list[tuple[str, str]]:
+    """The words of the skills he has started (and of `current`, the skill of the
+    exercise in front of him), each with the "I can" line of the first skill that
+    teaches it. In ladder order. Nothing from skills still ahead of him."""
+    words: dict[str, str] = {}
+    for skill in ladder.skills:
+        if skill.id == current or states[skill.id].status is not Status.NOT_STARTED:
+            for word in skill.words:
+                words.setdefault(word, skill.can_do)
+    return list(words.items())
 
 
 # ---------- progress ----------
