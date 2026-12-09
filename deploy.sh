@@ -5,7 +5,7 @@
 #
 # What it does:
 #   1. Verifies prerequisites (systemd, uv, .env, the database)
-#   2. Runs `uv sync`
+#   2. Runs `uv sync`, and `teacher fetch-vendor` (Pyodide, about 13.5 MB, once)
 #   3. Backs up the database (a restart may upgrade its schema)
 #   4. Optionally writes a journald drop-in to cap log size at 50M (sudo)
 #   5. Writes the app unit, plus a nightly backup service and timer
@@ -66,6 +66,8 @@ echo "Unit file: $UNIT_FILE"
 # ---------- 2. dependencies ----------
 step "Syncing dependencies (uv sync)"
 (cd "$PROJECT_DIR" && uv sync)
+step "Fetching Pyodide for the kid's Run button (once; checked against a pinned sha256)"
+(cd "$PROJECT_DIR" && uv run teacher fetch-vendor)
 
 # ---------- 3. backup before the restart ----------
 step "Backing up the database to $BACKUP_DIR"

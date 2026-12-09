@@ -4099,3 +4099,1483 @@ git add sim/COMMANDS.md && git commit -q -m "Command log: the artifact and deplo
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF" && git log --oneline -1 && git status --short && git rev-list --count origin/main..main
 ```
+
+## 2026-12-08 23:16:04 — Read skill_states
+
+```bash
+grep -n "def skill_states" -A70 src/coding_teacher/curriculum.py
+```
+
+## 2026-12-08 23:16:09 — See how Done records are built
+
+```bash
+grep -n "class Done" -A12 src/coding_teacher/curriculum.py; grep -n "REVIEW_GAPS\|MASTERY_MAKES" src/coding_teacher/curriculum.py | head -4; grep -n "Done(" -B3 -A8 src/coding_teacher/service.py | head -50; grep -n "review" src/coding_teacher/schema*.sql src/coding_teacher/schema/*.sql 2>/dev/null | head
+```
+
+## 2026-12-08 23:16:14 — Confirm the run's data and find existing review tests
+
+```bash
+sqlite3 sim/sim.db "select id, skill_id, kind, is_review, date(done_at,'localtime'), on_own from exercises where status='done' order by done_at" 2>&1 | head -20; grep -n "Done(" tests/*.py | wc -l; grep -n "def test.*review" tests/test_curriculum.py | head -20
+```
+
+## 2026-12-08 23:16:16 — Show run exercises and the review tests
+
+```bash
+uv run python -c "
+import sqlite3;c=sqlite3.connect('sim/sim.db')
+for r in c.execute(\"select id, skill_id, kind, is_review, date(done_at,'localtime'), on_own from exercises where status='done' order by done_at\"): print(r)"; sed -n 180,260p tests/test_curriculum.py
+```
+
+## 2026-12-08 23:16:26 — Find all Done constructors outside curriculum tests
+
+```bash
+grep -n "def mastered" -A6 tests/test_curriculum.py; grep -rn "c.Done(\|curriculum.Done(" tests/ src/ | grep -v "^tests/test_curriculum.py" ; git status --short
+```
+
+## 2026-12-08 23:16:33 — Count reviews only from is_review exercises, run tests
+
+```bash
+uv run python -m unittest discover -s tests -t . 2>&1 | tail -2 && python3 - <<'EOF'
+import re
+p='src/coding_teacher/curriculum.py'; s=open(p).read()
+s=s.replace('''    """A finished exercise. `on_own` is the parent's answer to "solved on his
+    own?" (None when not asked, as for Predict, or not answered yet)."""
+
+    skill_id: str
+    kind: str
+    day: date
+    on_own: bool | None = None
+''','''    """A finished exercise. `on_own` is the parent's answer to "solved on his
+    own?" (None when not asked, as for Predict, or not answered yet). `review`
+    is True for a spaced review; only those move the review schedule."""
+
+    skill_id: str
+    kind: str
+    day: date
+    on_own: bool | None = None
+    review: bool = False
+''')
+s=s.replace('''        for d in mine:
+            if can_do_on is not None:
+                after.append(d)
+                continue
+''','''        for d in mine:
+            if can_do_on is not None:
+                if d.review:  # other exercises of the skill are not spaced reviews
+                    after.append(d)
+                continue
+''')
+open(p,'w').write(s)
+p='src/coding_teacher/service.py'; s=open(p).read()
+s=s.replace('''"SELECT skill_id, kind, date(done_at, 'localtime') AS day, on_own FROM exercises "''','''"SELECT skill_id, kind, date(done_at, 'localtime') AS day, on_own, is_review FROM exercises "''')
+s=s.replace('''None if r["on_own"] is None else bool(r["on_own"])) for r in rows]''','''None if r["on_own"] is None else bool(r["on_own"]),
+                            bool(r["is_review"])) for r in rows]''')
+open(p,'w').write(s)
+EOF
+git diff --stat; uv run python -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"
+```
+
+## 2026-12-08 23:18:25 — Mark reviews in tests, add the bug test, run suite and ruff
+
+```bash
+python3 - <<'EOF'
+p='tests/test_curriculum.py'; s=open(p).read()
+reps=[('''        done = mastered("one", 1) + [c.Done("one", "predict", day(3)),
+                                     c.Done("one", "make", day(10), True)]
+        states''','''        done = mastered("one", 1) + [c.Done("one", "predict", day(3), review=True),
+                                     c.Done("one", "make", day(10), True, review=True)]
+        states'''),
+('''        later = done + [c.Done("one", "predict", day(31))]''','''        later = done + [c.Done("one", "predict", day(31), review=True)]'''),
+('''        done = mastered("one", 1) + [c.Done("one", "predict", day(3)),
+                                     c.Done("one", "make", day(10), True),
+                                     c.Done("one", "make", day(31), False)]''','''        done = mastered("one", 1) + [c.Done("one", "predict", day(3), review=True),
+                                     c.Done("one", "make", day(10), True, review=True),
+                                     c.Done("one", "make", day(31), False, review=True)]'''),
+('''        done = mastered("one", 1) + [c.Done("one", "make", day(3), False)]
+        state''','''        done = mastered("one", 1) + [c.Done("one", "make", day(3), False, review=True)]
+        state'''),
+('''    def test_at_most_one_review_a_day(self):''','''    def test_an_exercise_that_is_not_a_review_does_not_move_the_review(self):
+        # The test run: a Fix finished the day the skill became can-do.
+        done = mastered("one", 1) + [c.Done("one", "fix", day(1))]
+        state = c.skill_states(self.ladder, done, set())["one"]
+        self.assertEqual(state.reviews, 0)
+        self.assertEqual(state.next_review, day(1 + 2))
+
+    def test_at_most_one_review_a_day(self):'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+grep -n "is_review" tests/test_service.py | head -3; uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise src/coding_teacher/curriculum.py src/coding_teacher/service.py tests/test_curriculum.py
+```
+
+## 2026-12-08 23:19:09 — Look for service-level review tests
+
+```bash
+grep -n "done_records\|skill_states\|next_review" tests/test_service*.py tests/*.py | grep -v test_curriculum | head
+```
+
+## 2026-12-08 23:19:11 — Read the done_records test
+
+```bash
+sed -n 1,60p tests/test_ladder_service.py | grep -n "def \|import\|class" ; sed -n 90,115p tests/test_ladder_service.py
+```
+
+## 2026-12-08 23:19:14 — Read the finish helper
+
+```bash
+sed -n 22,39p tests/test_ladder_service.py
+```
+
+## 2026-12-08 23:19:18 — Add the wiring test and rerun everything
+
+```bash
+python3 - <<'EOF'
+p='tests/test_ladder_service.py'; s=open(p).read()
+a='''        self.assertEqual(records[0].day, service.local_today())
+'''
+b='''        self.assertEqual(records[0].day, service.local_today())
+        self.assertFalse(records[0].review)
+
+    def test_done_records_say_which_were_spaced_reviews(self):
+        ex = self.finish("elif", "predict")
+        self.conn.execute("UPDATE exercises SET is_review = 1 WHERE id = ?", (ex,))
+        self.conn.commit()
+        self.assertTrue(service.done_records(self.conn)[0].review)
+'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise tests/test_ladder_service.py tests/test_curriculum.py src/coding_teacher/curriculum.py; git diff --stat -- src tests
+```
+
+## 2026-12-08 23:20:02 — Find where the topic is limited
+
+```bash
+grep -rn "MAX_TOPIC\|maxlength" src/ | head -20; grep -rn "MAX_TOPIC\|topic\[:" tests/ | head
+```
+
+## 2026-12-08 23:20:04 — Read the topic test and where topic flows
+
+```bash
+sed -n 75,90p tests/test_suggestions.py; sed -n 20,32p src/coding_teacher/service.py; grep -rn "topic" src/coding_teacher/web.py src/coding_teacher/telegram*.py src/coding_teacher/templates/parent/*.html | head -20; grep -n "topic\|wish" src/coding_teacher/generator.py | head -20
+```
+
+## 2026-12-08 23:20:07 — List source layout and files using topic
+
+```bash
+ls src/coding_teacher/ src/coding_teacher/*/ | head -60; grep -rln "topic" src/coding_teacher --include=*.html --include=*.py
+```
+
+## 2026-12-08 23:20:10 — See the wish box and its handlers
+
+```bash
+grep -n "topic" -B2 -A4 src/coding_teacher/web/templates/parent/home.html | head -40; grep -n "topic" src/coding_teacher/web/app.py src/coding_teacher/bot.py | head; sed -n 675,700p src/coding_teacher/service.py
+```
+
+## 2026-12-08 23:20:16 — See how suggest errors reach the parent
+
+```bash
+sed -n 405,425p src/coding_teacher/web/app.py; sed -n 360,375p src/coding_teacher/bot.py; sed -n 660,676p src/coding_teacher/service.py
+```
+
+## 2026-12-08 23:20:25 — Raise the wish limit, refuse instead of cutting, run tests
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/service.py'; s=open(p).read()
+reps=[('MAX_TOPIC = 300\n','MAX_TOPIC = 2000  # the parent\'s wish; a longer one is refused, never cut\n'),
+('''    if not core.can_call_llm(llm_calls_today(conn), daily_cap):
+        raise AIFailed(SUGGEST_CAP_MESSAGE)
+    try:
+        step, target = plan_target''','''    if not core.can_call_llm(llm_calls_today(conn), daily_cap):
+        raise AIFailed(SUGGEST_CAP_MESSAGE)
+    topic = topic.strip()
+    if len(topic) > MAX_TOPIC:
+        raise AIFailed(f"Your wish is {len(topic)} characters long. Make it shorter than "
+                       f"{MAX_TOPIC}, then ask again. No AI call was used.")
+    try:
+        step, target = plan_target'''),
+('generate_fn(target, titles, messages, topic.strip()[:MAX_TOPIC])','generate_fn(target, titles, messages, topic)')]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+p='tests/test_suggestions.py'; s=open(p).read()
+a='''    def test_long_topic_is_cut(self):
+        self.suggest("x" * 5000)
+        self.assertEqual(len(self.generator.calls[0][2]), service.MAX_TOPIC)
+'''
+b='''    def test_a_long_wish_reaches_the_ai_whole(self):
+        wish = "Trains. " * 140  # 1,120 characters, like the test run's longest
+        self.suggest(wish)
+        self.assertEqual(self.generator.calls[0][2], wish.strip())
+
+    def test_a_too_long_wish_is_refused_before_any_ai_call(self):
+        with self.assertRaises(AIFailed) as e:
+            self.suggest("x" * (service.MAX_TOPIC + 1))
+        self.assertIn("shorter than", str(e.exception))
+        self.assertEqual(self.generator.calls, [])
+        self.assertEqual(service.llm_calls_today(self.conn), 0)
+'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise tests/test_suggestions.py; git diff --stat -- src tests
+```
+
+## 2026-12-08 23:22:06 — Show service.py hunks to split them
+
+```bash
+git diff -U1 src/coding_teacher/service.py
+```
+
+## 2026-12-08 23:22:12 — Stage only the review fix and test it alone
+
+```bash
+git show HEAD:src/coding_teacher/service.py | python3 -c "
+import sys; s=sys.stdin.read()
+a='''\"SELECT skill_id, kind, date(done_at, 'localtime') AS day, on_own FROM exercises \"'''
+b='''\"SELECT skill_id, kind, date(done_at, 'localtime') AS day, on_own, is_review FROM exercises \"'''
+c='''None if r[\"on_own\"] is None else bool(r[\"on_own\"])) for r in rows]'''
+d='''None if r[\"on_own\"] is None else bool(r[\"on_own\"]),
+                            bool(r[\"is_review\"])) for r in rows]'''
+assert s.count(a)==1 and s.count(c)==1
+sys.stdout.write(s.replace(a,b).replace(c,d))" > /tmp/claude-1001/s/603701673153/scratchpad/service_bug1.py && h=$(git hash-object -w /tmp/claude-1001/s/603701673153/scratchpad/service_bug1.py) && git update-index --cacheinfo 100644,$h,src/coding_teacher/service.py && git add src/coding_teacher/curriculum.py tests/test_curriculum.py tests/test_ladder_service.py && git diff --cached --stat && git stash push --keep-index -q -- src tests && uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; git stash pop -q; git status --short
+```
+
+## 2026-12-08 23:22:59 — Commit the two fixes separately
+
+```bash
+git commit -q -m "Fix spaced reviews: only exercises given as reviews move the schedule
+
+Once a skill was can-do, every later exercise of it counted as a spaced
+review. In the test run a Fix finished the day f-strings became can-do,
+so the 2-day review was skipped. Done records now carry is_review, and
+skill_states counts only those.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF" && git add src/coding_teacher/service.py tests/test_suggestions.py && git commit -q -m "Wish text: allow 2000 characters and refuse longer ones, never cut
+
+The parent's wish was silently cut at 300 characters, so most of the
+test run's wishes (803 and 1,100) never reached the AI. A wish over
+2000 characters is now refused before any AI call, with a message.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF" && git log --oneline -3 && git status --short && git rev-list --count origin/main..main
+```
+
+## 2026-12-08 23:30:32 — Find the comparison code and its message
+
+```bash
+grep -n "first difference\|starts to be\|def \|underline" src/coding_teacher/answers.py | head -40; grep -rn "first difference\|starts to be different" src/coding_teacher/web/templates | head
+```
+
+## 2026-12-08 23:30:34 — Read compare, hint and the template
+
+```bash
+sed -n 1,70p src/coding_teacher/answers.py; sed -n 95,125p src/coding_teacher/web/templates/kid/exercise.html; grep -n "_hint\|hint" tests/test_answers.py | head
+```
+
+## 2026-12-08 23:32:15 — Find the My path template and styles
+
+```bash
+ls src/coding_teacher/web/templates/kid/ src/coding_teacher/web/static/; grep -n "path" src/coding_teacher/web/app.py | grep -n "get\|kid" | head
+```
+
+## 2026-12-08 23:34:04 — Count the levels in the ladder
+
+```bash
+uv run teacher check-curriculum 2>&1 | tail -12
+```
+
+## 2026-12-08 23:34:37 — Read the path page, route, base layout and its tests
+
+```bash
+cat src/coding_teacher/web/templates/kid/path.html; sed -n 225,260p src/coding_teacher/web/app.py; cat src/coding_teacher/web/templates/base.html; grep -n "kid/path\|My path" -r tests | head -20
+```
+
+## 2026-12-08 23:34:39 — Read path tests, current_level and CSS tokens
+
+```bash
+sed -n 700,740p tests/test_web.py; sed -n 230,262p tests/test_projects.py; grep -n "def current_level" -A20 src/coding_teacher/curriculum.py; grep -n "^:root" -A25 src/coding_teacher/web/static/style.css; grep -n "step-boxes\|\.top nav\|\.path\b\|ul.plain" src/coding_teacher/web/static/style.css
+```
+
+## 2026-12-08 23:34:53 — Read render, level_finished, project_progress, CSS
+
+```bash
+grep -n "def render" -A15 src/coding_teacher/web/app.py; grep -n "def level_finished" -A12 src/coding_teacher/curriculum.py; grep -n "def project_progress" -A20 src/coding_teacher/service.py; sed -n 95,130p src/coding_teacher/web/static/style.css; grep -n "class Level\b\|class Level(" -A14 src/coding_teacher/curriculum.py
+```
+
+## 2026-12-08 23:35:07 — Read nav CSS and curriculum test fixture
+
+```bash
+sed -n 27,60p src/coding_teacher/web/static/style.css; grep -n "^from\|^import\|^@dataclass" src/coding_teacher/curriculum.py | head; grep -n "milestones\|project_name" src/coding_teacher/curriculum.py | head -5; head -50 tests/test_curriculum.py | grep -n "SMALL\|capstone\|L1\|L2"
+```
+
+## 2026-12-08 23:35:09 — Read the curriculum test fixture
+
+```bash
+sed -n 1,52p tests/test_curriculum.py; grep -n "^class .*Test" tests/test_curriculum.py; grep -n "Milestone 1:" tests/test_curriculum.py | head -3
+```
+
+## 2026-12-08 23:35:23 — Add path_stations and path_rows with tests
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/curriculum.py'; s=open(p).read()
+a='''def level_text(ladder: Ladder, states: dict[str, SkillState]) -> str:'''
+b='''@dataclass(frozen=True)
+class PathRow:
+    """One row of the current level on the kid's path. `state` is "done", "now"
+    or "later"; exactly one row of a level is "now". A row is a skill, or the
+    project: milestone 0 is the whole project before it starts."""
+
+    state: str
+    skill: Skill | None = None
+    milestone: int = 0
+
+
+def path_stations(ladder: Ladder, states: dict[str, SkillState],
+                  projects: dict[str, int] | None = None) -> list[tuple[Level, str]]:
+    """Every level with its state on the path: "done" (finished, even out of
+    order when the parent marked it known), "now" (the current level) or "later"."""
+    current = current_level(ladder, states, projects)
+    return [(lv, "done" if level_finished(lv, states, projects)
+             else "now" if lv is current else "later") for lv in ladder.levels]
+
+
+def path_rows(level: Level, states: dict[str, SkillState],
+              projects: dict[str, int] | None = None) -> list[PathRow]:
+    """The rows of one level: its skills, then its project (one row until every
+    skill is done, then one row per milestone). The first row not done is "now"."""
+    rows, now_given = [], False
+
+    def state(done: bool) -> str:
+        nonlocal now_given
+        if done:
+            return "done"
+        if now_given:
+            return "later"
+        now_given = True
+        return "now"
+
+    for skill in level.skills:
+        rows.append(PathRow(state(states[skill.id].status in (Status.KNOWN, Status.CAN_DO)),
+                            skill))
+    count = len(milestones(level.capstone))
+    if not count:
+        return rows
+    if now_given:  # a skill is still to learn: the project waits, as one row
+        return [*rows, PathRow("later")]
+    finished = (projects or {}).get(level.id, 0)
+    return rows + [PathRow(state(n <= finished), milestone=n) for n in range(1, count + 1)]
+
+
+def level_text(ladder: Ladder, states: dict[str, SkillState]) -> str:'''
+assert s.count(a)==1; s=s.replace(a,b,1); open(p,'w').write(s)
+
+p='tests/test_curriculum.py'; s=open(p).read()
+s+='''
+
+PROJECT = SMALL.replace('capstone = "A game."',
+                        'capstone = "A game. Milestone 1: ask. Milestone 2: answer."')
+
+
+class PathTest(unittest.TestCase):
+    def setUp(self):
+        self.ladder = c.parse_ladder(PROJECT)
+        self.a, self.b = self.ladder.levels
+
+    def states(self, done=(), known=()):
+        return c.skill_states(self.ladder, list(done), set(known))
+
+    def rows(self, level, states, projects=None):
+        return [(r.state, r.skill.id if r.skill else r.milestone)
+                for r in c.path_rows(level, states, projects)]
+
+    def test_only_the_first_skill_not_done_is_now(self):
+        self.assertEqual(self.rows(self.a, self.states()),
+                         [("now", "one"), ("later", "two")])
+        self.assertEqual(self.rows(self.a, self.states(known=["one"])),
+                         [("done", "one"), ("now", "two")])
+
+    def test_the_project_is_one_later_row_until_the_skills_are_done(self):
+        self.assertEqual(self.rows(self.b, self.states()), [("now", "three"), ("later", 0)])
+
+    def test_then_each_milestone_is_a_row(self):
+        states = self.states(known=["three"])
+        self.assertEqual(self.rows(self.b, states, {"B": 1}),
+                         [("done", "three"), ("done", 1), ("now", 2)])
+        self.assertEqual(self.rows(self.b, states),
+                         [("done", "three"), ("now", 1), ("later", 2)])
+
+    def test_stations(self):
+        stations = c.path_stations(self.ladder, self.states())
+        self.assertEqual([state for _, state in stations], ["now", "later"])
+        known_b = self.states(known=["three"])
+        self.assertEqual([state for _, state in c.path_stations(self.ladder, known_b, {"B": 2})],
+                         ["now", "done"], "a later level the parent marked known is done")
+        self.assertEqual([state for _, state in c.path_stations(
+            self.ladder, self.states(known=["one", "two", "three"]), {"B": 2})], ["done", "done"])
+'''
+open(p,'w').write(s)
+EOF
+uv run python -m unittest tests.test_curriculum 2>&1 | tail -3
+```
+
+## 2026-12-08 23:35:35 — Rewrite the My path route and template
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/app.py'; s=open(p).read()
+a=s[s.index('    @app.get("/kid/path")'):s.index('    @app.post("/kid/exercise/{exercise_id}/not-today"')]
+b='''    @app.get("/kid/path")
+    async def kid_path(request: Request, _: int = kid_only):
+        states = service.skill_states(conn, ladder)
+        projects = service.project_progress(conn, ladder)
+        current = curriculum.current_level(ladder, states, projects)
+        done = (curriculum.Status.KNOWN, curriculum.Status.CAN_DO)
+        can_do = [s for s in ladder.skills if states[s.id].status in done]
+        return render(request, "kid/path.html", can_do=can_do, current=current,
+                      stations=curriculum.path_stations(ladder, states, projects),
+                      rows=curriculum.path_rows(current, states, projects) if current else [],
+                      project_name=curriculum.project_name(current.capstone) if current else "",
+                      milestones=curriculum.milestones(current.capstone) if current else [])
+
+'''
+s=s.replace(a,b); open(p,'w').write(s)
+EOF
+cat > src/coding_teacher/web/templates/kid/path.html <<'EOF'
+{% extends "base.html" %}
+{% block title %}My path{% endblock %}
+{% block heading %}My path{% endblock %}
+
+{% set words = {"done": "Done", "now": "Now", "later": "Later"} %}
+{% set station_words = {"done": "done", "now": "you are here", "later": "later"} %}
+
+{% macro row_text(row) %}
+  {%- if row.skill %}{{ row.skill.title }}
+  {%- elif row.milestone %}Milestone {{ row.milestone }}{% if row.state != "later" %}: {{ milestones[row.milestone - 1] }}{% endif %}
+  {%- else %}Project: {{ project_name }}{% endif %}
+{%- endmacro %}
+
+{% block content %}
+{% if current %}
+<p class="where">You are on level {{ stations | map(attribute=0) | list | first_index(current) }} of {{ stations | length }}: {{ current.title }}.</p>
+{% else %}
+<p class="where">You finished every level.</p>
+{% endif %}
+
+<ol class="line">
+{% for level, state in stations %}
+  <li class="{{ state }}">
+    <span class="stop" aria-hidden="true"></span>
+    <h2 class="station">Level {{ loop.index }} · {{ level.title }} <span class="state">· {{ station_words[state] }}</span></h2>
+    {% if state == "now" %}
+    <ul class="rows">
+      {% for row in rows %}
+      <li class="row {{ row.state }}">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="word">{{ words[row.state] }}</span>
+        <span class="what">{{ row_text(row) }}
+          {% if row.milestone == 0 and not row.skill %}
+          <span class="note">You start it after the {{ level.skills | length }} things above. A project takes several days. You make it one milestone at a time.</span>
+          {% elif row.milestone == 1 and row.state == "now" %}
+          <span class="note">A project takes several days. You make it one milestone at a time.</span>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </li>
+{% endfor %}
+</ol>
+
+<section class="card">
+  <h2>Things I can do</h2>
+  {% if can_do %}
+  <ul>
+    {% for skill in can_do %}<li>{{ skill.can_do }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p>This list grows when you finish exercises.</p>
+  {% endif %}
+</section>
+
+<p><a class="button" href="/kid">Back to Today</a></p>
+{% endblock %}
+EOF
+echo ok
+```
+
+## 2026-12-08 23:35:50 — Add level number, nav marking and path styles; run web tests
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/templates/kid/path.html'; s=open(p).read()
+s=s.replace('{{ stations | map(attribute=0) | list | first_index(current) }}','{{ number }}')
+open(p,'w').write(s)
+p='src/coding_teacher/web/app.py'; s=open(p).read()
+a='''        return render(request, "kid/path.html", can_do=can_do, current=current,'''
+b='''        return render(request, "kid/path.html", can_do=can_do, current=current,
+                      number=ladder.levels.index(current) + 1 if current else 0,'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+p='src/coding_teacher/web/templates/base.html'; s=open(p).read()
+a='''    <nav aria-label="Main">
+    {% if role == "kid" %}
+      <a class="home" href="/kid">Today</a>
+      <a href="/kid/path">My path</a>'''
+b='''    <nav aria-label="Main">
+    {% if role == "kid" %}
+      <a class="home" href="/kid"{{ current_page("/kid") }}>Today</a>
+      <a href="/kid/path"{{ current_page("/kid/path") }}>My path</a>'''
+assert s.count(a)==1; s=s.replace(a,b)
+s=s.replace('''      <a class="home" href="/parent">Home</a>
+      <a href="/parent/plan">Plan</a>
+      <a href="/parent/history">History</a>
+      <a href="/parent/progress">Progress</a>''','''      <a class="home" href="/parent"{{ current_page("/parent") }}>Home</a>
+      <a href="/parent/plan"{{ current_page("/parent/plan") }}>Plan</a>
+      <a href="/parent/history"{{ current_page("/parent/history") }}>History</a>
+      <a href="/parent/progress"{{ current_page("/parent/progress") }}>Progress</a>''')
+s=s.replace('<body class="{{ role or \'guest\' }}">','''{%- macro current_page(href) %}{% if request.url.path == href %} aria-current="page"{% endif %}{% endmacro -%}
+<body class="{{ role or 'guest' }}">''')
+open(p,'w').write(s)
+p='src/coding_teacher/web/static/style.css'; s=open(p).read()
+a='.top nav a { white-space: nowrap; }\n'
+b='''.top nav a { white-space: nowrap; color: var(--accent); }
+.top nav a[aria-current="page"] { font-weight: 700; text-decoration: underline 3px; text-underline-offset: 0.35rem; }
+'''
+assert s.count(a)==1; s=s.replace(a,b)
+s+='''
+/* Kid: My path, a line of stations. The state is always a word too, never colour alone. */
+.where { font-weight: 600; margin: 0 0 1.25rem; }
+ol.line { list-style: none; margin: 0 0 1.5rem; padding: 0; }
+ol.line > li { position: relative; padding: 0 0 1.1rem 2.4rem; }
+ol.line > li::before { content: ""; position: absolute; left: 0.65rem; top: 1rem; bottom: -0.3rem; border-left: 3px solid var(--field); }
+ol.line > li:last-child::before { display: none; }
+ol.line > li.done::before { border-left-color: var(--accent); }
+ol.line > li.later::before { border-left-style: dashed; }
+ol.line .stop { position: absolute; left: 0; top: 0.25rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 3px solid var(--field); background: var(--card); }
+ol.line li.done .stop { background: var(--accent); border-color: var(--accent); }
+ol.line li.now .stop { border-color: var(--accent); box-shadow: 0 0 0 5px var(--soft); }
+ol.line li.later { color: var(--muted); }
+h2.station { font-size: 1.15rem; margin: 0 0 0.4rem; }
+h2.station .state { font-weight: normal; }
+ol.line li.now > h2.station { font-size: 1.3rem; }
+ul.rows { list-style: none; margin: 0.5rem 0 0; padding: 0.75rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; color: var(--text); }
+.row { display: grid; grid-template-columns: 1.4rem 4.2rem 1fr; gap: 0.5rem; align-items: baseline; padding: 0.35rem 0; }
+.row .mark { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--field); align-self: center; }
+.row.done .mark { background: var(--accent); border-color: var(--accent); }
+.row.now { background: var(--soft); border-radius: 0.5rem; font-weight: 600; padding: 0.4rem 0.5rem; margin: 0 -0.5rem; }
+.row.now .mark { border: 3px solid var(--accent); }
+.row.later { color: var(--muted); }
+.row .note { display: block; font-weight: normal; font-size: 1rem; color: var(--text); }
+'''
+open(p,'w').write(s)
+EOF
+uv run python -m unittest tests.test_web tests.test_projects 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED|Error" | head
+```
+
+## 2026-12-08 23:36:33 — Add project heading, update the two path tests, run all
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/templates/kid/path.html'; s=open(p).read()
+a='''      {% for row in rows %}
+      <li class="row {{ row.state }}">'''
+b='''      {% for row in rows %}
+      {% if row.milestone == 1 %}
+      <li class="project-head">Project: {{ project_name }}
+        <span class="note">A project takes several days. You make it one milestone at a time.</span></li>
+      {% endif %}
+      <li class="row {{ row.state }}">'''
+assert s.count(a)==1; s=s.replace(a,b)
+a='''          {% elif row.milestone == 1 and row.state == "now" %}
+          <span class="note">A project takes several days. You make it one milestone at a time.</span>
+          {% endif %}'''
+assert s.count(a)==1; s=s.replace(a,'          {% endif %}')
+open(p,'w').write(s)
+p='src/coding_teacher/web/static/style.css'; s=open(p).read()
+s+='''.project-head { font-weight: 600; border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 0.6rem; }
+.project-head .note { display: block; font-weight: normal; font-size: 1rem; }
+'''
+open(p,'w').write(s)
+
+p='tests/test_web.py'; s=open(p).read()
+a='''        page = self.kid.get("/kid/path").text
+        self.assertIn("<h2>Decisions</h2>", page)
+        self.assertIn("[next] elif", page)
+        self.assertIn("I can make a list and go through it with for.", page)
+        self.assertIn("<p>Ticket price calculator</p>", page)
+        self.assertIn("See all levels", page)
+'''
+b='''        page = self.kid.get("/kid/path").text
+        self.assertIn("You are on level 2 of 10: Decisions.", page)
+        self.assertIn('Level 1 · Basics <span class="state">· done', page)
+        self.assertIn('Level 2 · Decisions <span class="state">· you are here', page)
+        self.assertIn('Level 3 · Repeat until <span class="state">· later', page)
+        self.assertEqual(page.count('<span class="word">Now</span>'), 1, "one thing is next")
+        self.assertNotIn("[next]", page)
+        self.assertIn("Project: Ticket price calculator", page)
+        self.assertIn("You start it after the 4 things above.", page)
+        self.assertIn("I can make a list and go through it with for.", page)
+        self.assertIn('href="/kid/path" aria-current="page"', page)
+'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+p='tests/test_projects.py'; s=open(p).read()
+a='''        self.assertIn("Your project", page)
+        self.assertIn("[done] Milestone 1: the player guesses", page)
+        self.assertIn("[now] Milestone 2: the computer picks it", page)
+        self.assertIn("[next] Milestone 3</li>", page, "later milestones are not spelled out")
+'''
+b='''        self.assertIn("Project: My game, version 1", page)
+        rows = re.findall(r'<span class="word">(\\w+)</span>\\s*<span class="what">(Milestone[^\\n<]*)',
+                          page)
+        self.assertEqual([(w, t.split(":")[0]) for w, t in rows],
+                         [("Done", "Milestone 1"), ("Now", "Milestone 2"), ("Later", "Milestone 3")])
+        self.assertIn("Milestone 2: the computer picks it", page)
+        self.assertNotIn("Milestone 3:", page, "later milestones are not spelled out yet")
+'''
+assert s.count(a)==1; s=s.replace(a,b)
+if not s.startswith('import re') and '\nimport re\n' not in s:
+    s=s.replace('import ','import re\nimport ',1)
+open(p,'w').write(s)
+EOF
+head -8 tests/test_projects.py; uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise tests/test_projects.py tests/test_web.py tests/test_curriculum.py src/coding_teacher/curriculum.py src/coding_teacher/web/app.py
+```
+
+## 2026-12-08 23:37:19 — Fix import order, check ruff baseline, look at sim setup
+
+```bash
+uvx ruff check -q --fix --select I001 tests/test_projects.py && head -6 tests/test_projects.py && git stash -q && uvx ruff check --output-format=concise tests/test_web.py | tail -1; git stash pop -q && cat > /tmp/claude-1001/s/603701673153/scratchpad/pathshot.py <<'EOF'
+"""Screenshot My path in two states, from a throwaway database, at 1100 and 400 px."""
+import os, subprocess, sys, tempfile, time
+from pathlib import Path
+root = Path("/home/renanhuanca/src-mydev/example-coding-teacher")
+out = Path("/tmp/claude-1001/s/603701673153/scratchpad")
+sys.path.insert(0, str(root / "src")); sys.path.insert(0, str(root))
+from coding_teacher import db, service, curriculum
+from coding_teacher.passwords import hash_password
+from playwright.sync_api import sync_playwright
+ladder = curriculum.load_ladder() if hasattr(curriculum, "load_ladder") else None
+EOF
+grep -n "^def load\|^def ladder\|def default_ladder" src/coding_teacher/curriculum.py; grep -n "def add_user\|def create_user" src/coding_teacher/service.py; sed -n 1,40p sim/setup.py
+```
+
+## 2026-12-08 23:37:24 — Find the test app helpers
+
+```bash
+grep -n "^def \|^class " tests/support.py | head -30; sed -n 1,60p tests/test_web.py | grep -n "create_app\|TestClient\|login\|def " | head -20
+```
+
+## 2026-12-08 23:37:26 — Read the web test setup
+
+```bash
+sed -n 20,75p tests/test_web.py; grep -n "def milestone_exercise" -A12 tests/test_projects.py
+```
+
+## 2026-12-08 23:37:36 — Screenshot the new My path in two states
+
+```bash
+cat > /tmp/claude-1001/s/603701673153/scratchpad/pathshot.py <<'EOF'
+"""Render My path in two states through the test app, then screenshot it at two widths."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/home/renanhuanca/src-mydev/example-coding-teacher")
+from playwright.sync_api import sync_playwright
+
+from coding_teacher import service
+from tests.support import LADDER
+from tests.test_projects import GAME_V1, milestone_exercise
+from tests.test_web import WebTestCase
+
+OUT = Path("/tmp/claude-1001/s/603701673153/scratchpad")
+CSS = Path("/home/renanhuanca/src-mydev/example-coding-teacher/src/coding_teacher/web/static/style.css").read_text()
+
+
+def page(setup) -> str:
+    t = WebTestCase("run")
+    t.run = lambda: None
+    t.setUp()
+    setup(t.conn)
+    html = t.login("kid").get("/kid/path").text
+    t.doCleanups()
+    t.tearDown()
+    return html.replace('<link rel="stylesheet" href="/static/style.css">', f"<style>{CSS}</style>")
+
+
+def level2(conn):
+    service.mark_skills(conn, LADDER, [s.id for s in LADDER.level("L1").skills], "known")
+
+
+def level3(conn):
+    service.mark_skills(conn, LADDER, [s.id for lv in ("L1", "L2", "L3") for s in LADDER.level(lv).skills], "known")
+    service.mark_skills(conn, LADDER, ["project:L2"], "known") if False else None
+    conn.execute("INSERT OR IGNORE INTO project_marks (level_id) VALUES ('L2')") if False else None
+    milestone_exercise(conn, "L2", 4, "print(1)")
+    milestone_exercise(conn, "L3", 1, GAME_V1)
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(channel="chrome")
+    for name, setup in (("level2", level2), ("level3", level3)):
+        f = OUT / f"path-{name}.html"
+        f.write_text(page(setup))
+        for w in (1100, 400):
+            pg = b.new_page(viewport={"width": w, "height": 900})
+            pg.goto(f.as_uri())
+            pg.screenshot(path=str(OUT / f"path-{name}-{w}.png"), full_page=True)
+            print(name, w, pg.evaluate("document.documentElement.scrollWidth"))
+    b.close()
+EOF
+grep -n "^GAME_V1\|^from\|^import" tests/test_projects.py | head; uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/pathshot.py
+```
+
+## 2026-12-08 23:37:49 — Align row markers to the first line and re-screenshot
+
+```bash
+sed -i 's/^\.row \.mark { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--field); align-self: center; }/.row .mark { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--field); align-self: start; margin-top: 0.4rem; }/; s/^\.row { display: grid; grid-template-columns: 1.4rem 4.2rem 1fr; gap: 0.5rem; align-items: baseline;/.row { display: grid; grid-template-columns: 1.4rem 4.2rem 1fr; gap: 0.5rem; align-items: start;/' src/coding_teacher/web/static/style.css && grep -n "^\.row \(\.mark \)\?{" src/coding_teacher/web/static/style.css && uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/pathshot.py >/dev/null && mkdir -p sim/screenshots/redesign && cp /tmp/claude-1001/s/603701673153/scratchpad/path-level*.png sim/screenshots/redesign/ && ls sim/screenshots/redesign
+```
+
+## 2026-12-08 23:39:16 — Read the levels and capstones in the ladder file
+
+```bash
+grep -n "^\[\[level\]\]" -A5 src/coding_teacher/curriculum.toml | grep -v "^\-\-$"; sed -n 1,40p src/coding_teacher/curriculum.toml | head -40
+```
+
+## 2026-12-08 23:39:17 — Read the ladder parser and project helpers
+
+```bash
+grep -n "def parse_ladder" -A60 src/coding_teacher/curriculum.py | head -90; sed -n 300,372p src/coding_teacher/curriculum.py
+```
+
+## 2026-12-08 23:39:21 — Find level keys and Level constructors
+
+```bash
+grep -n "_LEVEL_KEYS =" src/coding_teacher/curriculum.py; grep -rn "Level(" src tests | grep -v "class Level\|current_level\|_level(" | head
+```
+
+## 2026-12-08 23:39:42 — Add milestone_names, kid names for all projects, tests
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/curriculum.py'; s=open(p).read()
+reps=[
+('''    max_lines: int
+    skills: tuple[Skill, ...]
+''','''    max_lines: int
+    skills: tuple[Skill, ...]
+    milestone_names: tuple[str, ...] = ()  # short names for the kid, one per milestone
+'''),
+('_LEVEL_KEYS = {"id", "title", "capstone", "max_lines", "skill"}','_LEVEL_KEYS = {"id", "title", "capstone", "max_lines", "skill", "milestone_names"}'),
+('''        levels.append(Level(level_id, _text(raw, "title", where),
+                            _text(raw, "capstone", where, allow_empty=True),
+                            max_lines, tuple(skills)))''','''        capstone = _text(raw, "capstone", where, allow_empty=True)
+        names = raw.get("milestone_names", [])
+        if not isinstance(names, list) or not all(isinstance(t, str) and t.strip() for t in names):
+            raise LadderError(f"{where}: milestone_names must be a list of text")
+        if names and len(names) != len(milestones(capstone)):
+            raise LadderError(f"{where}: milestone_names has {len(names)} names, but the "
+                              f"capstone has {len(milestones(capstone))} milestones")
+        levels.append(Level(level_id, _text(raw, "title", where), capstone, max_lines,
+                            tuple(skills), tuple(t.strip() for t in names)))'''),
+('''def project_intro(capstone: str) -> str:''','''def milestone_name(level: Level, number: int) -> str:
+    """What the kid sees for milestone `number` (1-based): its short name, or
+    the milestone text when the level has no names."""
+    if level.milestone_names:
+        return level.milestone_names[number - 1]
+    return milestones(level.capstone)[number - 1]
+
+
+def project_intro(capstone: str) -> str:'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+
+names={
+"L2":["Asks your age and says the child or adult price","The price changes with the day of the week","Members and older people pay less","Children can ask for a seat at the front"],
+"L3":["Guess my secret number until you get it right","The computer picks the number and says higher or lower","Count the guesses, and stop after 7"],
+"L4":["Picking the secret number becomes a function","Asking for a guess becomes a function","One whole game becomes a function","Change the highest number in one place only"],
+"L5":["Play again and again, and keep every score","Find your best score and your total","Show every round, and remove the worst one"],
+"L6":["A menu that comes back until you choose Quit","Menu choices: Play and Scores","More choices: Best and Clear scores","A wrong choice gets a calm message, not a crash"],
+"L7":["Ask the quiz questions one by one","Capital letters and extra spaces do not matter","A hint after a wrong answer","A menu: play, or see the last score"],
+"L8":["Draw the 3 by 3 board","Take turns, and a taken square says no","Find the winner","A draw, and play again"],
+"L9":["Rooms with their descriptions","Walk from room to room","Pick up things in the rooms","A locked door, and a way to win"],
+"L10":["Write the plan as empty functions","Fill in and test the functions","The game loop","A menu, play again and a score","One thing of your own choice"],
+}
+p='src/coding_teacher/curriculum.toml'; s=open(p).read()
+for lid,ns in names.items():
+    a=f'id = "{lid}"\n'
+    i=s.index(a); j=s.index('max_lines = ',i); k=s.index('\n',j)+1
+    arr="milestone_names = [\n"+"".join(f'  "{n}",\n' for n in ns)+"]\n"
+    s=s[:k]+arr+s[k:]
+s=s.replace('''#   - `capstone` is split into milestones; each milestone is a program that runs.
+''','''#   - `capstone` is split into milestones; each milestone is a program that runs.
+#   - `milestone_names` (optional): one short name per milestone, for the kid's
+#     My path page. Without it the kid sees the milestone text itself.
+''')
+open(p,'w').write(s)
+
+p='src/coding_teacher/web/templates/kid/path.html'; s=open(p).read()
+a='''  {%- elif row.milestone %}Milestone {{ row.milestone }}{% if row.state != "later" %}: {{ milestones[row.milestone - 1] }}{% endif %}'''
+b='''  {%- elif row.milestone %}Milestone {{ row.milestone }}: {{ milestone_name(current, row.milestone) }}'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+p='src/coding_teacher/web/app.py'; s=open(p).read()
+a='''                      milestones=curriculum.milestones(current.capstone) if current else [])'''
+b='''                      milestone_name=curriculum.milestone_name)'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+
+p='tests/test_curriculum.py'; s=open(p).read()
+s+='''
+
+class MilestoneNameTest(unittest.TestCase):
+    def test_names_for_the_kid_or_the_milestone_text(self):
+        level = c.parse_ladder(PROJECT).level("B")
+        self.assertEqual(c.milestone_name(level, 2), "answer.")
+        named = c.parse_ladder(PROJECT.replace(
+            "max_lines = 30", 'max_lines = 30\\nmilestone_names = ["Ask it", "Answer it"]'))
+        self.assertEqual(c.milestone_name(named.level("B"), 2), "Answer it")
+
+    def test_one_name_per_milestone(self):
+        with self.assertRaisesRegex(c.LadderError, "1 names, but the capstone has 2"):
+            c.parse_ladder(PROJECT.replace("max_lines = 30",
+                                           'max_lines = 30\\nmilestone_names = ["Ask it"]'))
+
+    def test_every_project_in_the_shipped_ladder_has_kid_names(self):
+        for level in service.load_ladder().levels:
+            if level.capstone:
+                self.assertEqual(len(level.milestone_names), len(c.milestones(level.capstone)),
+                                 level.id)
+'''
+open(p,'w').write(s)
+p='tests/test_projects.py'; s=open(p).read()
+a='''        self.assertIn("Milestone 2: the computer picks it", page)
+        self.assertNotIn("Milestone 3:", page, "later milestones are not spelled out yet")
+'''
+b='''        self.assertIn("Milestone 2: The computer picks the number and says higher or lower", page)
+        self.assertIn("Milestone 3: Count the guesses, and stop after 7", page,
+                      "later milestones show their kid name too")
+'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run teacher check-curriculum | tail -1; uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED|Error:" | head; uvx ruff check --output-format=concise src/coding_teacher/curriculum.py src/coding_teacher/web/app.py tests/test_curriculum.py tests/test_projects.py
+```
+
+## 2026-12-08 23:40:26 — Re-screenshot My path with kid names
+
+```bash
+uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/pathshot.py >/dev/null && cp /tmp/claude-1001/s/603701673153/scratchpad/path-level*.png sim/screenshots/redesign/ && echo ok
+```
+
+## 2026-12-08 23:41:26 — Find the portfolio helper and skill state fields
+
+```bash
+grep -n "def portfolio\|def finished_projects\|His programs" -r src | head; grep -n "def portfolio" -A30 src/coding_teacher/service.py | head -40; grep -n "class SkillState" -A12 src/coding_teacher/curriculum.py; grep -n "def local_today" src/coding_teacher/service.py
+```
+
+## 2026-12-08 23:41:54 — Find the numbered macro and ProjectCard
+
+```bash
+grep -n "macro numbered" -A3 -r src/coding_teacher/web/templates | head; grep -n "import" src/coding_teacher/web/templates/kid/exercise.html | head -3; grep -n "class ProjectCard" -A6 src/coding_teacher/service.py
+```
+
+## 2026-12-08 23:42:15 — Add styles and locate tests to extend
+
+```bash
+cat >> src/coding_teacher/web/static/style.css <<'EOF'
+details.can-do { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+details.can-do:first-of-type { border-top: 0; }
+details.can-do ul { margin: 0.4rem 0 0.2rem; }
+.new { background: var(--soft); color: var(--accent); border-radius: 1rem; padding: 0 0.6rem; font-size: 0.95rem; font-weight: 600; }
+ul.made > li { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+ul.made > li:first-child { border-top: 0; }
+.made-name { font-weight: 600; margin: 0 0 0.25rem; }
+.made-meta { font-weight: normal; color: var(--muted); }
+EOF
+grep -n "def test_my_path(self)" tests/test_web.py; grep -n "def test_my_path_shows_the_project_as_a_checklist" tests/test_projects.py; grep -n "^class PathTest\|^class MilestoneNameTest" tests/test_curriculum.py
+```
+
+## 2026-12-08 23:42:30 — Run the full suite and ruff
+
+```bash
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED|Error" | head; uvx ruff check --output-format=concise src/coding_teacher/curriculum.py src/coding_teacher/web/app.py tests/test_curriculum.py tests/test_projects.py
+```
+
+## 2026-12-08 23:43:13 — Re-screenshot My path after step 3
+
+```bash
+uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/pathshot.py && cp /tmp/claude-1001/s/603701673153/scratchpad/path-level*.png sim/screenshots/redesign/
+```
+
+## 2026-12-08 23:44:02 — List skills with can-do sentences and keywords; find step boxes
+
+```bash
+uv run python -c "
+from coding_teacher import service
+for s in service.load_ladder().skills: print(s.level_id, s.id, '|', s.title, '|', s.can_do, '|', s.keywords, '|', s.steps)"; grep -n "step-boxes" -B2 -A8 src/coding_teacher/web/templates/kid/exercise.html | head -30; grep -n "KIND_LABELS\|kind_labels" src/coding_teacher/web/app.py src/coding_teacher/curriculum.py | head
+```
+
+## 2026-12-08 23:44:23 — Style the step boxes inside a path row
+
+```bash
+cat >> src/coding_teacher/web/static/style.css <<'EOF'
+.row .step-boxes { margin: 0.45rem 0 0.1rem; font-weight: normal; font-size: 1rem; }
+EOF
+echo ok
+```
+
+## 2026-12-08 23:44:28 — Run the suite and ruff
+
+```bash
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED|Error" | head; uvx ruff check --output-format=concise src/coding_teacher/curriculum.py src/coding_teacher/web/app.py tests/test_curriculum.py
+```
+
+## 2026-12-08 23:45:10 — Re-screenshot My path after step 4
+
+```bash
+uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/pathshot.py && cp /tmp/claude-1001/s/603701673153/scratchpad/path-level*.png sim/screenshots/redesign/
+```
+
+## 2026-12-08 23:46:09 — Commit the My path redesign as one commit
+
+```bash
+git status --short && git add src tests && git diff --cached --stat && git commit -q -m "My path redesign: a line of levels, kid names, grouped can-do, things I made
+
+After two UX reviews of the kid's My path page:
+- All 10 levels on one vertical line: done, you are here, later. Only the
+  current level opens, with Done / Now / Later rows; exactly one is Now.
+- The project is the last stop of its level; its milestones have short
+  kid names (milestone_names in curriculum.toml, checked by
+  check-curriculum).
+- Skills he has not learned read as plain sentences; the Now skill shows
+  its Predict / Change it / Make it boxes.
+- \"Things I can do\" grouped by level, newest open, \"new\" for 7 days.
+- \"Things I made\": finished projects with his last program.
+- The menu marks the current page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF" && git log --oneline -1 && git status --short && git rev-list --count origin/main..main
+```
+
+## 2026-12-08 23:49:14 — Check runner, security headers, JS and code input
+
+```bash
+head -20 src/coding_teacher/runner.py; grep -n "Content-Security\|csp\|X-Frame" -ri src/coding_teacher/web/*.py | head; wc -l src/coding_teacher/web/static/app.js; grep -n "textarea\|type=\"file\"" src/coding_teacher/web/templates/kid/exercise.html | head; grep -n "dependencies" -A15 pyproject.toml | head -20
+```
+
+## 2026-12-08 23:49:39 — Read key templates, app headers, JS, base, CLAUDE.md
+
+```bash
+sed -n 150,260p src/coding_teacher/web/templates/kid/exercise.html && sed -n 40,70p src/coding_teacher/web/app.py && cat src/coding_teacher/web/static/app.js && cat src/coding_teacher/web/templates/base.html && wc -l src/coding_teacher/web/static/style.css && ls sim/ && cat ~/.claude/CLAUDE.md | head -80
+```
+
+## 2026-12-08 23:49:42 — Read sim notes, curriculum, browser helper
+
+```bash
+grep -n -i -E "copy|paste|editor|tiring|IDLE|thonny|run it" sim/reviews/ux.md sim/JOURNAL.md | head -40; sed -n 1,60p src/coding_teacher/curriculum.toml; grep -n -E "^\[|keywords|concepts|new =" src/coding_teacher/curriculum.toml | head -60; sed -n 1,40p sim/browser.py; grep -n "prediction" src/coding_teacher/web/templates/kid/exercise.html; ls src/coding_teacher/web/templates/ src/coding_teacher/web/templates/*/; ls tests | head -50
+```
+
+## 2026-12-08 23:49:45 — Check runner module and more context
+
+```bash
+ls src/coding_teacher/; head -30 src/coding_teacher/runner.py 2>/dev/null; sed -n 80,100p sim/reviews/ux.md; sed -n 300,320p sim/JOURNAL.md; sed -n 60,120p src/coding_teacher/web/templates/kid/exercise.html; grep -n "static\|StaticFiles" src/coding_teacher/web/app.py | head
+```
+
+## 2026-12-08 23:49:48 — Check existing code execution and deps
+
+```bash
+grep -rn "subprocess\|sys.executable\|def trace\|exec(" src/coding_teacher/*.py | head; grep -n "dependencies" -A8 pyproject.toml
+```
+
+## 2026-12-08 23:49:49 — See where predict output comes from
+
+```bash
+grep -rn "python\b\|expected_output\|\.python" src/coding_teacher/answers.py | head -8
+```
+
+## 2026-12-08 23:51:15 — Read CSP, static files, CLAUDE.md
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; sed -n 40,70p src/coding_teacher/web/app.py; wc -l src/coding_teacher/web/static/* src/coding_teacher/web/templates/kid/exercise.html; cat src/coding_teacher/web/static/app.js; ls sim; cat ~/.claude/CLAUDE.md | head -80
+```
+
+## 2026-12-08 23:51:19 — Survey sim notes, curriculum, comparison, base template
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; grep -n -i "copy\|paste\|run it\|editor\|tiring\|computer" sim/reviews/ux.md sim/JOURNAL.md | head -40; grep -n -i "open(\|version_\|import \|input(" src/coding_teacher/curriculum.toml | head -30; grep -rn "python_output\|subprocess\|def compare\|class Comparison" src/coding_teacher --include=*.py | head; cat src/coding_teacher/web/templates/base.html; head -30 sim/browser.py; git log --oneline | head -5; ls; grep -n -A8 "dependencies" pyproject.toml
+```
+
+## 2026-12-08 23:51:22 — Check expected output source, static mount, sim notes
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; grep -rn "expected_output\|compare(" src/coding_teacher --include=*.py | head -5; grep -n "StaticFiles\|static" src/coding_teacher/web/app.py | head; sed -n 80,95p sim/reviews/ux.md; sed -n 300,320p sim/JOURNAL.md; du -sh .git; grep -n "Run it\|run it\|your computer" src/coding_teacher/*.py | head
+```
+
+## 2026-12-08 23:53:37 — Inspect CSP, static mount, inline styles
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; sed -n 40,70p src/coding_teacher/web/app.py; sed -n 125,145p src/coding_teacher/web/app.py; grep -n "style=" -r src/coding_teacher/web/templates | head; ls static 2>/dev/null || find . -name app.js -not -path './.venv/*'
+```
+
+## 2026-12-08 23:54:26 — Check header middleware coverage and textarea usage
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; grep -n "SECURITY_HEADERS\|textarea\|Tab" -r src/coding_teacher/web/app.py src/coding_teacher/web/templates/kid/exercise.html src/coding_teacher/web/static/app.js | head -20; grep -n "pyodide\|static" deploy.sh .gitignore | head
+```
+
+## 2026-12-08 23:54:28 — Read header middleware and app.js
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; sed -n 145,155p src/coding_teacher/web/app.py; cat src/coding_teacher/web/static/app.js | head -41
+```
+
+## 2026-12-08 23:54:42 — Check curriculum for input() use
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; f=$(find . -name curriculum.toml -not -path './.venv/*' | head -1); echo $f; grep -n "input(" $f | head; grep -n "^\[\[\|level" $f | head -20
+```
+
+## 2026-12-08 23:55:32 — Check file sizes and curriculum header
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; wc -l sim/JOURNAL.md sim/reviews/*.md src/coding_teacher/web/templates/kid/exercise.html src/coding_teacher/curriculum.toml ~/.claude/CLAUDE.md; head -60 src/coding_teacher/curriculum.toml
+```
+
+## 2026-12-08 23:55:38 — Read parent rules and curriculum file/level mentions
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; cat ~/.claude/CLAUDE.md; grep -n -i "computer\|version_\|file\|import\|keywords\|^id = \"L\|title = " src/coding_teacher/curriculum.toml | head -120
+```
+
+## 2026-12-09 00:01:37 — Read CSP and exercise template
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; sed -n 40,75p src/coding_teacher/web/app.py; sed -n 190,225p src/coding_teacher/web/templates/kid/exercise.html; ls src/coding_teacher/web/static
+```
+
+## 2026-12-09 00:38:56 — Look up the pinned packages and the Pyodide release
+
+```bash
+cd /tmp/claude-1001/s/603701673153/scratchpad && mkdir -p vendor-dl && cd vendor-dl && for p in codemirror/5.65.20 sync-message/0.0.12; do curl -fsS https://registry.npmjs.org/$p | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['name'],d['version'],d['license'],d['dist']['tarball'],d['dist'].get('integrity'))"; done; curl -fsSLI https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2 | grep -iE "^HTTP|content-length" | tail -2
+```
+
+## 2026-12-09 00:39:03 — Download, verify and unpack the three components
+
+```bash
+D=/tmp/claude-1001/s/603701673153/scratchpad/vendor-dl; cd $D && curl -fsSLO https://registry.npmjs.org/codemirror/-/codemirror-5.65.20.tgz && curl -fsSLO https://registry.npmjs.org/sync-message/-/sync-message-0.0.12.tgz && curl -fsSLO https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2 && for f in codemirror-5.65.20.tgz sync-message-0.0.12.tgz; do echo "$f $(openssl dgst -sha512 -binary $f | base64 -w0)"; done; sha256sum *; mkdir -p cm sm py && tar xzf codemirror-5.65.20.tgz -C cm && tar xzf sync-message-0.0.12.tgz -C sm && tar xjf pyodide-core-314.0.8.tar.bz2 -C py && ls -la sm/package/dist py/* | head -30; ls cm/package/lib cm/package/mode/python cm/package/addon/hint cm/package/addon/edit
+```
+
+## 2026-12-09 00:39:12 — Read the sync-message README
+
+```bash
+D=/tmp/claude-1001/s/603701673153/scratchpad/vendor-dl; ls $D/sm/package/dist/lib; cat $D/sm/package/README.md | sed -n 1,200p
+```
+
+## 2026-12-09 00:39:19 — Check globals, sync URLs and eval use in vendored files
+
+```bash
+D=/tmp/claude-1001/s/603701673153/scratchpad/vendor-dl; head -c 700 $D/sm/package/dist/index.js; echo; grep -o "__syncMessageServiceWorkerInput__\|/__sync[a-zA-Z_/]*" $D/sm/package/dist/index.js | sort -u; grep -o 'pyodide\.asm\.[a-z]*' $D/py/pyodide/pyodide.js | sort -u; grep -c "eval(" $D/py/pyodide/pyodide.asm.mjs; grep -o "new Function" $D/py/pyodide/pyodide.asm.mjs | wc -l
+```
+
+## 2026-12-09 00:39:30 — Read headers, static mount, gitignore and CLI layout
+
+```bash
+sed -n 40,70p src/coding_teacher/web/app.py; sed -n 125,160p src/coding_teacher/web/app.py; uv run python -c "import mimetypes;print(mimetypes.guess_type('a.mjs'),mimetypes.guess_type('a.wasm'),mimetypes.guess_type('a.py'),mimetypes.guess_type('a.zip'))"; cat .gitignore; sed -n 1,60p src/coding_teacher/cli.py | grep -n "add_parser\|def \|import"
+```
+
+## 2026-12-09 00:39:37 — Copy CodeMirror and sync-message into static/vendor with checksums
+
+```bash
+D=/tmp/claude-1001/s/603701673153/scratchpad/vendor-dl; S=/home/renanhuanca/src-mydev/example-coding-teacher/src/coding_teacher/web/static/vendor; mkdir -p $S/codemirror-5.65.20/{lib,mode/python,addon/hint,addon/edit} $S/sync-message-0.0.12 && cd $D/cm/package && cp LICENSE lib/codemirror.js lib/codemirror.css --parents $S/codemirror-5.65.20/ 2>/dev/null; cp LICENSE $S/codemirror-5.65.20/ && cp lib/codemirror.js lib/codemirror.css $S/codemirror-5.65.20/lib/ && cp mode/python/python.js $S/codemirror-5.65.20/mode/python/ && cp addon/hint/show-hint.js addon/hint/show-hint.css $S/codemirror-5.65.20/addon/hint/ && cp addon/edit/matchbrackets.js $S/codemirror-5.65.20/addon/edit/ && cp $D/sm/package/dist/index.js $S/sync-message-0.0.12/index.js && cp $D/sm/package/LICENSE $S/sync-message-0.0.12/LICENSE 2>/dev/null || ls $D/sm/package; cd $S && find . -type f | sort && (find codemirror-5.65.20 sync-message-0.0.12 -type f | sort | xargs sha256sum) > SHA256SUMS && cat SHA256SUMS && du -sh .
+```
+
+## 2026-12-09 00:39:53 — Read the CLI dispatch
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher && sed -n 40,70p src/coding_teacher/cli.py; grep -n 'args.command == "check-curriculum"' -A6 src/coding_teacher/cli.py
+```
+
+## 2026-12-09 00:40:00 — Add the fetch-vendor command and run it twice
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/cli.py'; s=open(p).read()
+a='''    sub.add_parser("check-curriculum", help="check curriculum.toml and show the levels")
+'''
+b='''    sub.add_parser("check-curriculum", help="check curriculum.toml and show the levels")
+    sub.add_parser("fetch-vendor", help="download Pyodide for the kid's Run button (once)")
+'''
+assert s.count(a)==1; s=s.replace(a,b)
+a='''    if args.command == "check-curriculum":
+        return _check_curriculum()
+'''
+b='''    if args.command == "check-curriculum":
+        return _check_curriculum()
+    if args.command == "fetch-vendor":
+        return _fetch_vendor()
+'''
+assert s.count(a)==1; s=s.replace(a,b)
+a='''def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:'''
+b='''def _fetch_vendor() -> int:
+    from coding_teacher import vendor
+
+    try:
+        fetched = vendor.fetch_pyodide()
+    except (vendor.VendorError, OSError) as e:
+        print(f"Could not fetch Pyodide: {e}", file=sys.stderr)
+        return 1
+    print(f"Pyodide {vendor.PYODIDE_VERSION} "
+          f"{'downloaded and checked' if fetched else 'is already there'}: {vendor.PYODIDE_DIR}")
+    return 0
+
+
+def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:'''
+assert s.count(a)==1; s=s.replace(a,b)
+open(p,'w').write(s)
+p='.gitignore'; s=open(p).read()
+s+='''
+# Pyodide (~13.5 MB) is downloaded by `teacher fetch-vendor`, not kept in git
+src/coding_teacher/web/static/vendor/pyodide-*/
+'''
+open(p,'w').write(s)
+EOF
+uv run teacher fetch-vendor && uv run teacher fetch-vendor && ls -la src/coding_teacher/web/static/vendor/ && git status --short | head
+```
+
+## 2026-12-09 00:41:14 — Read app.py imports
+
+```bash
+sed -n 1,40p src/coding_teacher/web/app.py | grep -n "import"
+```
+
+## 2026-12-09 00:41:24 — Add /sw.js and /kid/try routes, CSP change, console styles
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/web/app.py'; s=open(p).read()
+reps=[
+('from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse',
+ 'from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse'),
+('''    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",''',
+ '''    # Python runs in the kid's browser (Pyodide: WebAssembly in a worker); nothing
+    # loads from another site.
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+                                "worker-src 'self'; frame-ancestors 'none'"),'''),
+('''    @app.get("/kid/path")''','''    @app.get("/sw.js", include_in_schema=False)
+    async def service_worker():
+        # At the root, so it can carry input() answers for every kid page.
+        return FileResponse(HERE / "static" / "sw.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache"})
+
+    @app.get("/kid/try")
+    async def kid_try(request: Request, _: int = kid_only):
+        return render(request, "kid/try.html", sample=TRY_SAMPLE)
+
+    @app.get("/kid/path")'''),
+('''# Checked when a username does not exist''','''TRY_SAMPLE = """import random
+
+secret = random.randint(1, 10)
+guess = 0
+while guess != secret:
+    guess = int(input("Guess my number (1 to 10): "))
+    if guess < secret:
+        print("Higher!")
+    elif guess > secret:
+        print("Lower!")
+print(f"Yes! It was {secret}.")
+"""
+
+# Checked when a username does not exist'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cat >> src/coding_teacher/web/static/style.css <<'EOF'
+
+/* Kid: the editor and the Run console. Calm: no red, no flashing. */
+.CodeMirror { border: 1px solid var(--field); border-radius: 0.5rem; height: auto; min-height: 12rem; font-size: 1rem; }
+.CodeMirror .line-stopped { background: #fff3c4; }
+.ide-buttons { display: flex; gap: 0.75rem; margin: 0.75rem 0 0.25rem; }
+.ide-status { margin: 0.25rem 0; color: var(--muted); }
+pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem; min-height: 6rem; max-height: 24rem; overflow: auto; font-size: 1rem; white-space: pre-wrap; margin: 0.5rem 0; }
+.console-answer { font-weight: 600; }
+.console-error { font-weight: 600; }
+.console-hint { color: var(--muted); }
+form.console-input { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+form.console-input input { flex: 1 1 12rem; }
+EOF
+uv run python -c "import coding_teacher.web.app" && echo imports-ok
+```
+
+## 2026-12-09 00:41:48 — Write and run the IDE spike in headless Chrome
+
+```bash
+mkdir -p /home/renanhuanca/src-mydev/example-coding-teacher/sim/ide && cat > /home/renanhuanca/src-mydev/example-coding-teacher/sim/ide/spike.py <<'EOF'
+"""Spike for the in-page IDE: run the app on a throwaway in-memory database (dummy
+passwords, no AI key) and drive /kid/try in headless Chrome.
+
+    uv run --with playwright python sim/ide/spike.py
+
+Checks: no CSP violations, Python gets ready, input() works on the first visit and
+after a reload, Stop ends an endless loop and a program waiting at input(), an
+error names his line. Screenshots go to sim/screenshots/ide/.
+"""
+
+import sys
+import threading
+import time
+from pathlib import Path
+
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tests.test_web import PASSWORD, WebTestCase  # noqa: E402
+
+PORT = 8766
+BASE = f"http://127.0.0.1:{PORT}"
+SHOTS = ROOT / "sim" / "screenshots" / "ide"
+
+
+def serve():
+    case = WebTestCase("run")
+    case.run = lambda: None
+    case.setUp()
+    server = uvicorn.Server(uvicorn.Config(case.app, host="127.0.0.1", port=PORT, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        if server.started:
+            return server
+        time.sleep(0.05)
+    raise SystemExit("server did not start")
+
+
+def set_code(page, code):
+    page.evaluate("code => document.querySelector('.CodeMirror').CodeMirror.setValue(code)", code)
+
+
+def console_text(page):
+    return page.inner_text("pre.console")
+
+
+def answer(page, text):
+    page.wait_for_selector("form.console-input:not([hidden])", timeout=15000)
+    page.fill("#answer", text)
+    page.press("#answer", "Enter")
+
+
+def wait_status(page, words, timeout=60000):
+    page.wait_for_function("w => document.querySelector('.ide-status').textContent.includes(w)",
+                           arg=words, timeout=timeout)
+
+
+def main() -> int:
+    serve()
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    problems, results = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_context(viewport={"width": 1100, "height": 900}).new_page()
+        page.on("console", lambda m: m.type in ("error", "warning") and problems.append(f"console {m.type}: {m.text}"))
+        page.on("pageerror", lambda e: problems.append(f"page error: {e}"))
+        page.add_init_script("document.addEventListener('securitypolicyviolation', e => "
+                             "console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI))")
+        page.goto(BASE + "/login")
+        page.fill("#username", "kid")
+        page.fill("#password", PASSWORD)
+        page.click("button[type=submit]")
+
+        start = time.monotonic()
+        page.goto(BASE + "/kid/try")
+        wait_status(page, "Python is ready")
+        results.append(f"first visit: ready in {time.monotonic() - start:.1f} s")
+
+        set_code(page, 'name = input("Your name: ")\nage = int(input("Age: "))\n'
+                       'print(f"Hello {name}, next year you are {age + 1}.")\n')
+        page.click("button.run")
+        answer(page, "Sam")
+        answer(page, "10")
+        wait_status(page, "finished")
+        results.append("first visit, input(): " + repr(console_text(page)))
+        page.screenshot(path=str(SHOTS / "spike-1-input.png"), full_page=True)
+
+        page.reload()
+        start = time.monotonic()
+        wait_status(page, "Python is ready")
+        results.append(f"after reload: ready in {time.monotonic() - start:.1f} s")
+        set_code(page, 'x = input("Type: ")\nprint("got", x)\n')
+        page.click("button.run")
+        answer(page, "yes")
+        wait_status(page, "finished")
+        results.append("after reload, input(): " + repr(console_text(page)))
+
+        set_code(page, "while True:\n    pass\n")
+        page.click("button.run")
+        time.sleep(1)
+        start = time.monotonic()
+        page.click("button.stop")
+        wait_status(page, "Python is ready")
+        results.append(f"Stop endless loop: new Python ready in {time.monotonic() - start:.1f} s; "
+                       + repr(console_text(page)))
+
+        set_code(page, 'a = input("Waiting: ")\n')
+        page.click("button.run")
+        page.wait_for_selector("form.console-input:not([hidden])", timeout=15000)
+        page.click("button.stop")
+        wait_status(page, "Python is ready")
+        results.append("Stop at input(): ok; answer box hidden = "
+                       + str(page.is_hidden("form.console-input")))
+
+        set_code(page, 'score = 3\nprint("start")\nprint(scor)\n')
+        page.click("button.run")
+        wait_status(page, "stopped")
+        results.append("error: " + repr(console_text(page)))
+        results.append("marked line: " + page.inner_text(".line-stopped"))
+        page.screenshot(path=str(SHOTS / "spike-2-error.png"), full_page=True)
+
+        set_code(page, 'import js\n')
+        page.click("button.run")
+        wait_status(page, "stopped")
+        results.append("import js: " + repr(console_text(page).strip().splitlines()[-2:]))
+        browser.close()
+    print("\n".join(results))
+    print("PROBLEMS:" if problems else "No console errors, no CSP violations.")
+    print("\n".join(problems))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF
+cd /home/renanhuanca/src-mydev/example-coding-teacher && timeout 300 uv run -q --with playwright python sim/ide/spike.py
+```
+
+## 2026-12-09 00:42:11 — Fix the hidden answer box and label problems by step
+
+```bash
+sed -i 's/^form.console-input { display: flex;/form.console-input[hidden] { display: none; }\nform.console-input { display: flex;/' src/coding_teacher/web/static/style.css && grep -n "console-input" src/coding_teacher/web/static/style.css && python3 - <<'EOF'
+p='sim/ide/spike.py'; s=open(p).read()
+s=s.replace('''    problems, results = [], []''','''    problems, results = [], []
+    step = ["login"]''')
+s=s.replace('''problems.append(f"console {m.type}: {m.text}"))''','''problems.append(f"[{step[0]}] console {m.type}: {m.text[:160]}"))''')
+s=s.replace('''problems.append(f"page error: {e}"))''','''problems.append(f"[{step[0]}] page error: {e}"))''')
+for label, anchor in [("first visit", 'page.goto(BASE + "/kid/try")'), ("reload", "page.reload()"),
+                      ("stop loop", 'set_code(page, "while True:'), ("stop at input", "set_code(page, 'a = input"),
+                      ("error", "set_code(page, 'score"), ("import js", "set_code(page, 'import js")]:
+    assert s.count(anchor)==1, anchor
+    s=s.replace(anchor, f'step[0] = "{label}"\n        '+anchor)
+open(p,'w').write(s)
+EOF
+timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1 | tail -8
+```
+
+## 2026-12-09 00:42:28 — Rerun the spike with expected noise filtered
+
+```bash
+python3 - <<'EOF'
+p='sim/ide/spike.py'; s=open(p).read()
+a='''    page.on("console", lambda m: m.type in ("error", "warning") and problems.append('''
+b='''    # Expected and harmless: no favicon (404 at login), and the read that Stop cuts off
+    # when it ends a worker waiting at input().
+    expected = ("status of 404", "__SyncMessageServiceWorkerInput__/read", "Error thrown in read")
+    page.on("console", lambda m: m.type in ("error", "warning")
+            and not (any(x in m.text for x in expected) and step[0] in ("login", "stop at input"))
+            and problems.append('''
+assert s.count(a)==1; s=s.replace(a,b)
+a='''        results.append("marked line: " + page.inner_text(".line-stopped"))'''
+b='''        results.append("marked line: " + page.evaluate(
+            "() => [...document.querySelectorAll('.CodeMirror-code > div')]"
+            ".findIndex(d => d.querySelector('.line-stopped')) + 1"))'''
+assert s.count(a)==1; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1
+```
+
+## 2026-12-09 00:42:30 — Look at the broken lines
+
+```bash
+sed -n 64,76p sim/ide/spike.py
+```
+
+## 2026-12-09 00:42:35 — Rerun the spike
+
+```bash
+timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1
+```
+
+## 2026-12-09 00:42:48 — Fix the report line and rerun the spike
+
+```bash
+sed -i 's/results.append("marked line: " + page.evaluate(/results.append("marked line: " + str(page.evaluate(/; s/".findIndex(d => d.querySelector(\x27.line-stopped\x27)) + 1"))/".findIndex(d => d.querySelector(\x27.line-stopped\x27)) + 1")))/' sim/ide/spike.py && timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1
+```
+
+## 2026-12-09 00:43:04 — Find the uv sync step and header tests
+
+```bash
+grep -n "uv sync" -B2 -A4 deploy.sh; grep -n "SECURITY_HEADERS\|Content-Security" tests/*.py | head; ls tests | head -40
+```
+
+## 2026-12-09 00:43:08 — Run fetch-vendor from deploy.sh; check boundary tests
+
+```bash
+python3 - <<'EOF'
+p='deploy.sh'; s=open(p).read()
+a='''step "Syncing dependencies (uv sync)"
+(cd "$PROJECT_DIR" && uv sync)
+'''
+b='''step "Syncing dependencies (uv sync)"
+(cd "$PROJECT_DIR" && uv sync)
+step "Fetching Pyodide for the kid's Run button (once; checked against a pinned sha256)"
+(cd "$PROJECT_DIR" && uv run teacher fetch-vendor)
+'''
+assert s.count(a)==1; s=s.replace(a,b)
+s=s.replace('''#   2. Runs `uv sync`
+''','''#   2. Runs `uv sync`, and `teacher fetch-vendor` (Pyodide, about 13.5 MB, once)
+''')
+open(p,'w').write(s)
+EOF
+bash -n deploy.sh && echo syntax-ok; grep -n "PURE_MODULES" -A6 tests/test_boundaries.py | head -12; grep -n "headers\[" tests/test_web.py | head -5
+```
+
+## 2026-12-09 00:43:32 — Run the new IDE tests
+
+```bash
+sed -i 's/^import unittest$/import unittest\nimport unittest.mock/' tests/test_ide.py && uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -15
+```
+
+## 2026-12-09 00:43:39 — Clean up temp folders; run the full suite and ruff
+
+```bash
+python3 - <<'EOF'
+p='tests/test_ide.py'; s=open(p).read()
+a='''        self.target = Path(tempfile.mkdtemp()) / "pyodide"'''
+b='''        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.target = Path(folder.name) / "pyodide"'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise src/coding_teacher/vendor.py src/coding_teacher/cli.py src/coding_teacher/web/app.py src/coding_teacher/web/static/runner_support.py tests/test_ide.py sim/ide/spike.py
+```
+
+## 2026-12-09 00:44:21 — Check whether the app.py import warning predates my change
+
+```bash
+git stash -q && uvx ruff check --output-format=concise src/coding_teacher/web/app.py | tail -2; git stash pop -q && sed -n 1,12p src/coding_teacher/web/app.py
+```
+
+## 2026-12-09 00:44:25 — Apply ruff's import and noqa fixes, rerun checks
+
+```bash
+uvx ruff check -q --fix --select I001,RUF100 src/coding_teacher/web/app.py src/coding_teacher/vendor.py sim/ide/spike.py && git diff src/coding_teacher/web/app.py | head -20 && uvx ruff check --output-format=concise src/coding_teacher/vendor.py src/coding_teacher/cli.py src/coding_teacher/web/app.py src/coding_teacher/web/static/runner_support.py tests/test_ide.py sim/ide/spike.py && uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^Ran|^OK|FAILED"
+```
+
+## 2026-12-09 07:17:50 — Stage step 1 files and check Pyodide is not included
+
+```bash
+git add .gitignore deploy.sh sim/COMMANDS.md src/coding_teacher/cli.py src/coding_teacher/web/app.py src/coding_teacher/web/static/style.css sim/ide src/coding_teacher/vendor.py src/coding_teacher/web/static/ide.js src/coding_teacher/web/static/runner-worker.js src/coding_teacher/web/static/runner_support.py src/coding_teacher/web/static/sw.js src/coding_teacher/web/static/vendor src/coding_teacher/web/templates/kid/try.html tests/test_ide.py && git status --short && git diff --cached --stat | tail -3 && git diff --cached --name-only | grep -c pyodide-
+```

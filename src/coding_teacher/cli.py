@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     backup.add_argument("--dir", required=True, type=Path, help="folder for the copies")
     backup.add_argument("--keep", type=int, default=14, help="copies to keep (default 14)")
     sub.add_parser("check-curriculum", help="check curriculum.toml and show the levels")
+    sub.add_parser("fetch-vendor", help="download Pyodide for the kid's Run button (once)")
     mark = sub.add_parser("mark-known", help="mark levels or skills he already knows")
     mark.add_argument("ids", nargs="+", help="level ids (L1) or skill ids (elif)")
     mark.add_argument("--undo", action="store_true", help="remove the mark instead")
@@ -46,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "check-curriculum":
         return _check_curriculum()
+    if args.command == "fetch-vendor":
+        return _fetch_vendor()
     if args.command == "serve":
         return _serve(args)
     if args.command == "telegram-chat-id":
@@ -63,6 +66,19 @@ def main(argv: list[str] | None = None) -> int:
 
     with contextlib.closing(db.connect(args.db)) as conn:
         return _run(args, conn)
+
+
+def _fetch_vendor() -> int:
+    from coding_teacher import vendor
+
+    try:
+        fetched = vendor.fetch_pyodide()
+    except (vendor.VendorError, OSError) as e:
+        print(f"Could not fetch Pyodide: {e}", file=sys.stderr)
+        return 1
+    print(f"Pyodide {vendor.PYODIDE_VERSION} "
+          f"{'downloaded and checked' if fetched else 'is already there'}: {vendor.PYODIDE_DIR}")
+    return 0
 
 
 def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:

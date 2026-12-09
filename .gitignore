@@ -18,3 +18,6 @@ sim/server.pid
 sim/screenshots/
 # this folder's Claude Code settings (the command-log hook)
 .claude/settings.local.json
+
+# Pyodide (~13.5 MB) is downloaded by `teacher fetch-vendor`, not kept in git
+src/coding_teacher/web/static/vendor/pyodide-*/

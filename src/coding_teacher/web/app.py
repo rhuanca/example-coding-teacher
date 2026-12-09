@@ -9,7 +9,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    PlainTextResponse,
+    RedirectResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -50,10 +55,26 @@ kid_post = [kid_only, form_dep]
 parent_post = [parent_only, form_dep]
 
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+    # Python runs in the kid's browser (Pyodide: WebAssembly in a worker); nothing
+    # loads from another site.
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+                                "worker-src 'self'; frame-ancestors 'none'"),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",
 }
+
+TRY_SAMPLE = """import random
+
+secret = random.randint(1, 10)
+guess = 0
+while guess != secret:
+    guess = int(input("Guess my number (1 to 10): "))
+    if guess < secret:
+        print("Higher!")
+    elif guess > secret:
+        print("Lower!")
+print(f"Yes! It was {secret}.")
+"""
 
 # Checked when a username does not exist, so a wrong name takes as long as a wrong
 # password and does not reveal which names exist.
@@ -231,6 +252,16 @@ def create_app(
         return render(request, "kid/today.html", exercises=exercises,
                       is_final=is_final_submission, coming=coming_next(),
                       open_count=sum(e.status is not Status.DONE for e in exercises))
+
+    @app.get("/sw.js", include_in_schema=False)
+    async def service_worker():
+        # At the root, so it can carry input() answers for every kid page.
+        return FileResponse(HERE / "static" / "sw.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache"})
+
+    @app.get("/kid/try")
+    async def kid_try(request: Request, _: int = kid_only):
+        return render(request, "kid/try.html", sample=TRY_SAMPLE)
 
     @app.get("/kid/path")
     async def kid_path(request: Request, _: int = kid_only):
