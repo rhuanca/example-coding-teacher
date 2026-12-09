@@ -63,19 +63,6 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
 }
 
-TRY_SAMPLE = """import random
-
-secret = random.randint(1, 10)
-guess = 0
-while guess != secret:
-    guess = int(input("Guess my number (1 to 10): "))
-    if guess < secret:
-        print("Higher!")
-    elif guess > secret:
-        print("Lower!")
-print(f"Yes! It was {secret}.")
-"""
-
 # Checked when a username does not exist, so a wrong name takes as long as a wrong
 # password and does not reveal which names exist.
 _DUMMY_HASH = hash_password("not-a-real-password")
@@ -258,10 +245,6 @@ def create_app(
         # At the root, so it can carry input() answers for every kid page.
         return FileResponse(HERE / "static" / "sw.js", media_type="text/javascript",
                             headers={"Cache-Control": "no-cache"})
-
-    @app.get("/kid/try")
-    async def kid_try(request: Request, _: int = kid_only):
-        return render(request, "kid/try.html", sample=TRY_SAMPLE, words=kid_words())
 
     @app.get("/kid/path")
     async def kid_path(request: Request, _: int = kid_only):

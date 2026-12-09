@@ -6573,3 +6573,257 @@ Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
 EOF
 git log --oneline -1; git status --short
 ```
+
+## 2026-12-09 07:37:35 — Confirm the commit contents and what is left
+
+```bash
+git status --short; git show --stat HEAD | tail -20
+```
+
+## 2026-12-09 07:41:11 — Find the console form code and every /kid/try use
+
+```bash
+grep -n "askForm\|askBox" src/coding_teacher/web/static/ide.js; grep -n "try\|TRY_SAMPLE" src/coding_teacher/web/app.py | grep -iv "retry\|try:" ; grep -rn "kid/try" --include=*.py --include=*.html --include=*.md . | grep -v COMMANDS.md | grep -v "^./sim/screenshots"
+```
+
+## 2026-12-09 07:41:13 — Read the code to change
+
+```bash
+sed -n 100,125p src/coding_teacher/web/static/ide.js; sed -n 60,80p src/coding_teacher/web/app.py; sed -n 160,180p tests/test_ide.py
+```
+
+## 2026-12-09 07:41:32 — Put Run on the exercise page; remove /kid/try
+
+```bash
+python3 - <<'EOF'
+import re
+root='/home/renanhuanca/src-mydev/example-coding-teacher/'
+p=root+'src/coding_teacher/web/static/ide.js'; s=open(p).read()
+reps=[
+('''// and a section.ide with button.run, button.stop, p.ide-status, pre.console and
+// form.console-input (input + button). Without JS the plain textarea still works.''',
+'''// and a section.ide with button.run, button.stop, p.ide-status, pre.console and
+// div.console-input (input + button). The section may sit inside the form that
+// sends his code: its buttons are type="button", and Enter in the answer box sends
+// the answer to his program, never the form. Without JS the section stays hidden.'''),
+('''  const askForm = ide.querySelector("form.console-input");
+  const askBox = askForm.querySelector("input");''','''  const askForm = ide.querySelector(".console-input");
+  const askBox = askForm.querySelector("input");
+  const askButton = askForm.querySelector("button");'''),
+('''  askForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (waitingId === null) return;''','''  function sendAnswer() {
+    if (waitingId === null) return;'''),
+('''    say("Your program is running.");
+    buttons();
+    editor.focus();
+  });
+''','''    say("Your program is running.");
+    buttons();
+    editor.focus();
+  }
+  askButton.addEventListener("click", sendAnswer);
+  askBox.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();  // not the form around it: that would send his code
+    sendAnswer();
+  });
+'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+
+p=root+'src/coding_teacher/web/app.py'; s=open(p).read()
+s2=re.sub(r'TRY_SAMPLE = """.*?"""\n\n', '', s, count=1, flags=re.S)
+assert s2!=s; s=s2
+a='''    @app.get("/kid/try")
+    async def kid_try(request: Request, _: int = kid_only):
+        return render(request, "kid/try.html", sample=TRY_SAMPLE, words=kid_words())
+
+'''
+assert s.count(a)==1; s=s.replace(a,'')
+open(p,'w').write(s)
+
+p=root+'src/coding_teacher/web/templates/kid/exercise.html'; s=open(p).read()
+reps=[
+('''              data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>
+''','''              data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>
+    {# Run his program here, in his browser (ide.js). Hidden until Python can start. #}
+    <section class="ide" aria-label="Run your program" hidden>
+      <p class="ide-buttons">
+        <button type="button" class="run">Run</button>
+        <button type="button" class="stop">Stop</button>
+      </p>
+      <p class="ide-status" aria-live="polite"></p>
+      <pre class="console" role="log" aria-label="What your program prints"></pre>
+      <div class="console-input" hidden>
+        <label for="console-answer">Your answer</label>
+        <input id="console-answer" autocomplete="off" spellcheck="false" autocapitalize="none">
+        <button type="button">Send answer</button>
+      </div>
+    </section>
+'''),
+('''<script src="/static/editor.js"></script>''','''<script src="/static/editor.js"></script>
+<script src="/static/vendor/sync-message-0.0.12/index.js"></script>
+<script src="/static/ide.js"></script>'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+
+p=root+'src/coding_teacher/web/static/style.css'; s=open(p).read()
+reps=[('form.console-input[hidden] { display: none; }','.console-input[hidden] { display: none; }'),
+('form.console-input { display: flex;','.console-input { display: flex;'),
+('form.console-input input { flex: 1 1 12rem; }','.console-input input { flex: 1 1 12rem; }')]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+
+p=root+'tests/test_ide.py'; s=open(p).read()
+reps=[('''    def test_the_try_page_is_for_the_kid(self):
+        self.assertEqual(self.client().get("/kid/try").headers["location"], "/login")
+        page = self.login("kid").get("/kid/try").text
+        self.assertIn('<textarea id="code" name="code"', page)
+        self.assertIn("/static/ide.js", page)
+        self.assertIn('<section class="ide" hidden>', page, "no buttons without JavaScript")
+''',''),
+('''        self.assertNotIn("/static/ide.js", page, "Run comes in a later step")
+''','''        self.assertIn("/static/ide.js", page)
+        self.assertIn('<section class="ide" aria-label="Run your program" hidden>', page,
+                      "no Run button without JavaScript")
+        form = page[page.index('<form method="post" action="/kid/exercise/'):page.index("</form>")]
+        self.assertIn('class="ide"', form, "Run sits under the editor")
+        for button in re.findall(r"<button[^>]*>", form[form.index('class="ide"'):]):
+            self.assertIn('type="button"', button, "no button of the console sends the form")
+        self.assertNotIn("<form", form[1:], "no form inside the form")
+'''),
+('''        self.assertNotIn("editor.js", page)
+''','''        self.assertNotIn("editor.js", page)
+        self.assertNotIn("ide.js", page)
+'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+s=s.replace("import io\n","import io\nimport re\n",1)
+open(p,'w').write(s)
+EOF
+git rm -q src/coding_teacher/web/templates/kid/try.html && uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -3
+```
+
+## 2026-12-09 07:41:49 — Apply the step 4 edits; remove try.html; run IDE tests
+
+```bash
+python3 /tmp/claude-1001/s/603701673153/scratchpad/step4.py "$PWD/" && git rm -q src/coding_teacher/web/templates/kid/try.html && uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -3
+```
+
+## 2026-12-09 07:41:55 — Show the failing test
+
+```bash
+uv run python -m unittest tests.test_ide 2>&1 | grep -A8 "^FAIL"
+```
+
+## 2026-12-09 07:42:04 — Fix the form slice in the test
+
+```bash
+python3 - <<'EOF'
+p='tests/test_ide.py'; s=open(p).read()
+a='''        form = page[page.index('<form method="post" action="/kid/exercise/'):page.index("</form>")]'''
+b='''        start = page.index('<form method="post" action="/kid/exercise/')
+        form = page[start:page.index("</form>", start)]'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -1
+```
+
+## 2026-12-09 07:42:10 — Show the failure
+
+```bash
+uv run python -m unittest tests.test_ide 2>&1 | grep -A8 "^FAIL"
+```
+
+## 2026-12-09 07:42:18 — Check only the console's buttons
+
+```bash
+python3 - <<'EOF'
+p='tests/test_ide.py'; s=open(p).read()
+a='''        for button in re.findall(r"<button[^>]*>", form[form.index('class="ide"'):]):'''
+b='''        console = form[form.index('class="ide"'):form.index("</section>")]
+        self.assertEqual(len(re.findall(r"<button", console)), 3)
+        for button in re.findall(r"<button[^>]*>", console):'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -1
+```
+
+## 2026-12-09 07:42:25 — Read the spike's page setup
+
+```bash
+sed -n 1,12p sim/ide/spike.py; sed -n 60,100p sim/ide/spike.py; grep -n '#answer\|console-input' sim/ide/spike.py
+```
+
+## 2026-12-09 07:42:34 — Point the Run check at an exercise page and run it
+
+```bash
+python3 - <<'EOF'
+p='sim/ide/spike.py'; s=open(p).read()
+reps=[
+('''"""Spike for the in-page IDE: run the app on a throwaway in-memory database (dummy
+passwords, no AI key) and drive /kid/try in headless Chrome.''','''"""The Run console on the kid's exercise page: run the app on a throwaway in-memory
+database (dummy passwords, no AI key) and drive it in headless Chrome.'''),
+('''error names his line. Screenshots go to sim/screenshots/ide/.
+"""''','''error names his line, and nothing he does in the console sends his code.
+Screenshots go to sim/screenshots/ide/.
+"""'''),
+('''    serve()
+    SHOTS.mkdir''','''    case = serve()
+    from coding_teacher import service
+    ex = service.create_exercise(case.conn, "Guess", "Make a guessing game.",
+                                 skill_id="random", code="print('start here')\\n")
+    SHOTS.mkdir'''),
+('''        page.goto(BASE + "/kid/try")''','''        page.goto(f"{BASE}/kid/exercise/{ex}")'''),
+('''    page.wait_for_selector("form.console-input:not([hidden])", timeout=15000)
+    page.fill("#answer", text)
+    page.press("#answer", "Enter")''','''    page.wait_for_selector(".console-input:not([hidden])", timeout=15000)
+    page.fill("#console-answer", text)
+    page.press("#console-answer", "Enter")'''),
+('''        page.wait_for_selector("form.console-input:not([hidden])", timeout=15000)''',
+ '''        page.wait_for_selector(".console-input:not([hidden])", timeout=15000)'''),
+('''str(page.is_hidden("form.console-input")))''','''str(page.is_hidden(".console-input")))'''),
+('''        browser.close()''','''        results.append("code sent to Dad while running: "
+                       + str(len(service.submissions_for(case.conn, ex))) + " times")
+        results.append("still on the exercise page: " + str(page.url.endswith(f"/kid/exercise/{ex}")))
+        browser.close()'''),
+]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1; echo "exit $?"
+```
+
+## 2026-12-09 07:42:48 — Run the editor check, suite, ruff; look for leftovers
+
+```bash
+timeout 200 uv run -q --with playwright python sim/ide/editor_check.py 2>&1 | tail -6; uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise src/coding_teacher/web/app.py tests/test_ide.py sim/ide/*.py; grep -rn "try.html\|kid/try\|TRY_SAMPLE" src tests sim/ide
+```
+
+## 2026-12-09 07:44:30 — Commit IDE step 4
+
+```bash
+git add -A sim/COMMANDS.md sim/ide src/coding_teacher tests && git commit -q -F - <<'EOF'
+IDE step 4: Run console on the exercise page; /kid/try removed
+
+- Run, Stop, the console and input() sit under the editor, inside the send
+  form: plain buttons, and Enter in the answer box goes to his program, never
+  the form. Hidden until Python can start; absent without JS.
+- Errors: "Python stopped at line N", the error, one plain sentence, the
+  line marked.
+- The temporary /kid/try page and its test are gone; sim/ide/spike.py now
+  drives a real exercise page and checks no code was sent while running.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -1; git status --short
+```

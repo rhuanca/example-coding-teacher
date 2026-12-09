@@ -1,11 +1,12 @@
-"""Spike for the in-page IDE: run the app on a throwaway in-memory database (dummy
-passwords, no AI key) and drive /kid/try in headless Chrome.
+"""The Run console on the kid's exercise page: run the app on a throwaway in-memory
+database (dummy passwords, no AI key) and drive it in headless Chrome.
 
     uv run --with playwright python sim/ide/spike.py
 
 Checks: no CSP violations, Python gets ready, input() works on the first visit and
 after a reload, Stop ends an endless loop and a program waiting at input(), an
-error names his line. Screenshots go to sim/screenshots/ide/.
+error names his line, and nothing he does in the console sends his code.
+Screenshots go to sim/screenshots/ide/.
 """
 
 import sys
@@ -47,9 +48,9 @@ def console_text(page):
 
 
 def answer(page, text):
-    page.wait_for_selector("form.console-input:not([hidden])", timeout=15000)
-    page.fill("#answer", text)
-    page.press("#answer", "Enter")
+    page.wait_for_selector(".console-input:not([hidden])", timeout=15000)
+    page.fill("#console-answer", text)
+    page.press("#console-answer", "Enter")
 
 
 def wait_status(page, words, timeout=60000):
@@ -58,7 +59,10 @@ def wait_status(page, words, timeout=60000):
 
 
 def main() -> int:
-    serve()
+    case = serve()
+    from coding_teacher import service
+    ex = service.create_exercise(case.conn, "Guess", "Make a guessing game.",
+                                 skill_id="random", code="print('start here')\n")
     SHOTS.mkdir(parents=True, exist_ok=True)
     problems, results = [], []
     step = ["login"]
@@ -83,7 +87,7 @@ def main() -> int:
 
         start = time.monotonic()
         step[0] = "first visit"
-        page.goto(BASE + "/kid/try")
+        page.goto(f"{BASE}/kid/exercise/{ex}")
         wait_status(page, "Python is ready")
         results.append(f"first visit: ready in {time.monotonic() - start:.1f} s")
 
@@ -120,11 +124,11 @@ def main() -> int:
         step[0] = "stop at input"
         set_code(page, 'a = input("Waiting: ")\n')
         page.click("button.run")
-        page.wait_for_selector("form.console-input:not([hidden])", timeout=15000)
+        page.wait_for_selector(".console-input:not([hidden])", timeout=15000)
         page.click("button.stop")
         wait_status(page, "Python is ready")
         results.append("Stop at input(): ok; answer box hidden = "
-                       + str(page.is_hidden("form.console-input")))
+                       + str(page.is_hidden(".console-input")))
 
         step[0] = "error"
         set_code(page, 'score = 3\nprint("start")\nprint(scor)\n')
@@ -141,6 +145,9 @@ def main() -> int:
         page.click("button.run")
         wait_status(page, "stopped")
         results.append("import js: " + repr(console_text(page).strip().splitlines()[-2:]))
+        results.append("code sent to Dad while running: "
+                       + str(len(service.submissions_for(case.conn, ex))) + " times")
+        results.append("still on the exercise page: " + str(page.url.endswith(f"/kid/exercise/{ex}")))
         browser.close()
     print("\n".join(results))
     print("PROBLEMS:" if problems else "No console errors, no CSP violations.")

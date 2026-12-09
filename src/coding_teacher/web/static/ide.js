@@ -1,6 +1,8 @@
 // The kid's Run console. Needs, in the page: the editor (editor.js, window.kidEditor)
 // and a section.ide with button.run, button.stop, p.ide-status, pre.console and
-// form.console-input (input + button). Without JS the plain textarea still works.
+// div.console-input (input + button). The section may sit inside the form that
+// sends his code: its buttons are type="button", and Enter in the answer box sends
+// the answer to his program, never the form. Without JS the section stays hidden.
 (function () {
   "use strict";
   const editor = window.kidEditor;
@@ -13,8 +15,9 @@
   const stopButton = ide.querySelector("button.stop");
   const status = ide.querySelector(".ide-status");
   const output = ide.querySelector("pre.console");
-  const askForm = ide.querySelector("form.console-input");
+  const askForm = ide.querySelector(".console-input");
   const askBox = askForm.querySelector("input");
+  const askButton = askForm.querySelector("button");
 
   let worker = null;
   let channel = null;
@@ -102,8 +105,7 @@
     startWorker();
   });
 
-  askForm.addEventListener("submit", (event) => {
-    event.preventDefault();
+  function sendAnswer() {
     if (waitingId === null) return;
     const answer = askBox.value;
     show(answer + "\n", "console-answer");
@@ -113,6 +115,12 @@
     say("Your program is running.");
     buttons();
     editor.focus();
+  }
+  askButton.addEventListener("click", sendAnswer);
+  askBox.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();  // not the form around it: that would send his code
+    sendAnswer();
   });
 
   // input() needs the service worker to control this page before the Python worker starts.

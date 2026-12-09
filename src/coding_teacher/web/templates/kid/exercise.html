@@ -209,6 +209,20 @@
     {# Round 1 starts from the given program; later rounds from the code he sent. #}
     <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
               data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>
+    {# Run his program here, in his browser (ide.js). Hidden until Python can start. #}
+    <section class="ide" aria-label="Run your program" hidden>
+      <p class="ide-buttons">
+        <button type="button" class="run">Run</button>
+        <button type="button" class="stop">Stop</button>
+      </p>
+      <p class="ide-status" aria-live="polite"></p>
+      <pre class="console" role="log" aria-label="What your program prints"></pre>
+      <div class="console-input" hidden>
+        <label for="console-answer">Your answer</label>
+        <input id="console-answer" autocomplete="off" spellcheck="false" autocapitalize="none">
+        <button type="button">Send answer</button>
+      </div>
+    </section>
     <label for="file">Or choose your .py file</label>
     <p class="small" id="file-hint">If you choose a file, {{ parent_name }} gets the file. The box is not sent.</p>
     <input id="file" name="file" type="file" accept=".py,text/x-python" aria-describedby="file-hint">
@@ -224,6 +238,8 @@
 <script src="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.js"></script>
 {% endif %}
 <script src="/static/editor.js"></script>
+<script src="/static/vendor/sync-message-0.0.12/index.js"></script>
+<script src="/static/ide.js"></script>
 {% elif exercise.status != Status.DONE %}
   <p class="card status">{{ waiting_text }}</p>
   {% if last_code %}

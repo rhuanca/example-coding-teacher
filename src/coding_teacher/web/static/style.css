@@ -188,9 +188,9 @@ pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius:
 .console-answer { font-weight: 600; }
 .console-error { font-weight: 600; }
 .console-hint { color: var(--muted); }
-form.console-input[hidden] { display: none; }
-form.console-input { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-form.console-input input { flex: 1 1 12rem; }
+.console-input[hidden] { display: none; }
+.console-input { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.console-input input { flex: 1 1 12rem; }
 
 /* Kid: the Ctrl+Space word list. Calm, readable, the word first. */
 .CodeMirror-hints { font-size: 1rem; border-radius: 0.5rem; padding: 0.25rem; max-height: 16rem; }

@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import re
 import sys
 import tarfile
 import tempfile
@@ -166,12 +167,6 @@ class HeadersTest(WebTestCase):
         self.assertEqual(response.headers["content-type"], "text/javascript; charset=utf-8")
         self.assertIn("serviceWorkerFetchListener", response.text)
 
-    def test_the_try_page_is_for_the_kid(self):
-        self.assertEqual(self.client().get("/kid/try").headers["location"], "/login")
-        page = self.login("kid").get("/kid/try").text
-        self.assertIn('<textarea id="code" name="code"', page)
-        self.assertIn("/static/ide.js", page)
-        self.assertIn('<section class="ide" hidden>', page, "no buttons without JavaScript")
 
 
 class ExerciseEditorTest(WebTestCase):
@@ -183,7 +178,17 @@ class ExerciseEditorTest(WebTestCase):
         self.assertIn('<textarea id="code" name="code"', page, "the plain box stays without JS")
         self.assertIn('/static/editor.js"></script>', page)
         self.assertIn("codemirror-5.65.20/lib/codemirror.css", page)
-        self.assertNotIn("/static/ide.js", page, "Run comes in a later step")
+        self.assertIn("/static/ide.js", page)
+        self.assertIn('<section class="ide" aria-label="Run your program" hidden>', page,
+                      "no Run button without JavaScript")
+        start = page.index('<form method="post" action="/kid/exercise/')
+        form = page[start:page.index("</form>", start)]
+        self.assertIn('class="ide"', form, "Run sits under the editor")
+        console = form[form.index('class="ide"'):form.index("</section>")]
+        self.assertEqual(len(re.findall(r"<button", console)), 3)
+        for button in re.findall(r"<button[^>]*>", console):
+            self.assertIn('type="button"', button, "no button of the console sends the form")
+        self.assertNotIn("<form", form[1:], "no form inside the form")
 
     def test_each_round_keeps_its_own_draft(self):
         ex = service.create_exercise(self.conn, "T", "B")
@@ -205,6 +210,7 @@ class ExerciseEditorTest(WebTestCase):
         service.kid_submit(self.conn, ex, "x = 1", None)
         page = self.page(ex)
         self.assertNotIn("editor.js", page)
+        self.assertNotIn("ide.js", page)
         self.assertNotIn("codemirror.css", page)
 
 
