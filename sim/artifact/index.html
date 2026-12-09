@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eight days of Python</title>
+<meta name="claude:search" content="A day-by-day report of a simulated eight-day run of a home app that teaches a child Python. Each exercise is drawn as a train carriage on a railway line, coloured by how it went, followed by cards with the task, the child's code, his own words and the parent's message. Like a school report or a learning diary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;650&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a learning diary, warm but exact
+   IDEA a railway timetable: each day a station, each exercise a carriage (he loved trains)
+   PICTURE the eight-day line, carriages coloured by outcome, his mood under each station
+   COLOUR white ground, ink, rail blue leads; signal yellow = fixed it himself; red = Dad's change; grey = not today
+   TYPE Lexend for titles, Atkinson Hyperlegible for text
+   LAYOUT title and figures across the top, the line full width beneath; cards in two columns, one on phones */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1419);--ink:light-dark(#14181d,#e9edf1);--soft:light-dark(#5b6570,#a3adb8);--rule:light-dark(#dfe3e8,#2a323b);--panel:light-dark(#f4f6f8,#171e25);--blue:light-dark(#1f5fbf,#6ea4f0);--blue-bg:light-dark(#e3edfb,#16283f);--yel:light-dark(#c98a00,#f2c14e);--yel-bg:light-dark(#fff3cf,#33290f);--red:light-dark(#c0392b,#f08a7e);--red-bg:light-dark(#fde5e1,#3a1d1a);--grey-bg:light-dark(#eceef0,#232a31)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Lexend,system-ui,sans-serif;font-weight:650;letter-spacing:-.02em;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:12px}
+h3{font-size:20px}
+p{margin:0 0 10px}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:32px;align-items:end}
+.lede{font-size:19px;max-width:62ch;margin-top:14px}
+.note{color:var(--soft);font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.fig2{border-top:3px solid var(--ink);padding-top:6px}
+.fig2 b{display:block;font:650 clamp(30px,4vw,42px)/1 Lexend,sans-serif}
+.fig2 span{font-size:14px;color:var(--soft)}
+.line{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0;margin-top:28px}
+.stop{display:flex;flex-direction:column;justify-content:flex-end;padding:0 5px}
+.cars{display:flex;flex-direction:column;gap:8px;justify-content:flex-end;min-height:190px}
+.car{position:relative;border-radius:10px 10px 4px 4px;padding:8px 9px 14px;font-size:13px;line-height:1.3;border:2px solid currentColor;text-decoration:none;color:inherit;background:var(--panel)}
+.car::after{content:"";position:absolute;left:12%;right:12%;bottom:-7px;height:12px;background:radial-gradient(circle at 6px 6px,var(--ink) 4.5px,transparent 5px) left/12px 12px no-repeat,radial-gradient(circle at 6px 6px,var(--ink) 4.5px,transparent 5px) right/12px 12px no-repeat}
+.car b{display:block;font-family:Lexend,sans-serif;font-weight:500;font-size:13px}
+.car:focus-visible,.car:hover{outline:3px solid var(--ink);outline-offset:2px}
+.ok{color:var(--blue);background:var(--blue-bg)}.self{color:var(--yel);background:var(--yel-bg)}.dad{color:var(--red);background:var(--red-bg)}.rest{color:var(--soft);background:repeating-linear-gradient(135deg,var(--grey-bg) 0 8px,transparent 8px 14px);border-style:dashed}
+.car .k{color:var(--ink)}
+.rail{height:14px;margin-top:9px;border-top:3px solid var(--ink);background:repeating-linear-gradient(90deg,var(--soft) 0 4px,transparent 4px 16px) top/100% 8px no-repeat}
+.st{text-align:center;padding-top:4px}
+.st b{font-family:Lexend,sans-serif;display:block}
+.st span{font-size:14px;color:var(--soft)}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px;font-size:14px}
+.key i{display:inline-block;width:18px;height:12px;border-radius:3px;border:2px solid currentColor;vertical-align:-1px;margin-right:6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.card{border:1px solid var(--rule);border-radius:12px;padding:18px;background:var(--bg);scroll-margin-top:20px}
+.card header{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin-bottom:8px}
+.chip{font-size:13px;padding:2px 9px;border-radius:99px;border:1.5px solid currentColor;white-space:nowrap}
+.card .day{color:var(--soft);font-size:14px;white-space:nowrap}
+.said{border-left:4px solid var(--yel);padding:2px 0 2px 12px;margin:10px 0;font-style:italic}
+.dadsays{background:var(--panel);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:16px}
+.dadsays b{font-family:Lexend,sans-serif;font-weight:500;font-size:14px;display:block;color:var(--soft)}
+pre{overflow-x:auto;background:var(--panel);border-radius:8px;padding:10px 12px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:8px 0}
+.what{font-size:16px}
+.shots{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.shot{flex:0 0 min(420px,85%);scroll-snap-align:start;margin:0}
+.shot .frame{height:460px;overflow:auto;border:1px solid var(--rule);border-radius:10px;background:#fff}
+.shot img{display:block;width:100%;max-width:100%}
+.shot figcaption{font-size:15px;margin-top:8px}
+.nav{display:flex;gap:10px;margin-top:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+ul{padding-left:20px;margin:0}li{margin-bottom:6px}
+.alt{background:var(--panel)}
+@media(max-width:900px){.line{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:22px}.top{grid-template-columns:1fr}}
+@media(max-width:700px){.grid,.two{grid-template-columns:1fr}}
+@media(max-width:480px){.line{grid-template-columns:repeat(2,minmax(0,1fr))}.cars{min-height:0}body{font-size:16px}}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1>Eight days of Python: twelve exercises and his first finished program</h1>
+    <p class="lede">He predicted, changed, wrote and fixed small train programs, then built a ticket price calculator over four days. He made five mistakes and fixed three of them himself before anyone saw. He said "Not today" once, when his head felt full, and came back rested the next day.</p>
+    <p class="note">A simulated test run: the child and the dad were played by two AI agents, using the real app and real AI reviews. Every quote below is what the child agent said in role.</p>
+   </div>
+   <div class="figs">
+    <div class="fig2"><b>12</b><span>exercises finished</span></div>
+    <div class="fig2"><b>5</b><span>mistakes, all different</span></div>
+    <div class="fig2"><b>3</b><span>fixed by himself</span></div>
+    <div class="fig2"><b>1</b><span>"Not today"</span></div>
+   </div>
+  </div>
+  <div class="line" id="line" aria-label="The eight days as a railway line"></div>
+  <div class="key">
+   <span class="ok"><i></i>Right first time</span>
+   <span class="self"><i></i>Found and fixed his own mistake</span>
+   <span class="dad"><i></i>Dad sent one change</span>
+   <span class="rest"><i></i>Not today</span>
+  </div>
+ </div>
+</header>
+
+<section class="band alt">
+ <div class="wrap">
+  <h2>Every exercise, and how he took it</h2>
+  <p class="note">Tap a carriage above to jump to its card. "His words" are his thoughts as he worked; "Dad's message" is what he read afterwards.</p>
+  <div class="grid" id="cards"></div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap two">
+  <div>
+   <h2>The program he built</h2>
+   <p>Four milestones, each starting from his last version. Day 5 asked the age; day 6 added the day of the week with <code>elif</code>; day 7 kept the price in a variable with a discount; day 8 added a front-seat question for children only, an <code>if</code> inside an <code>if</code>.</p>
+   <pre id="prog"></pre>
+  </div>
+  <div>
+   <h2>What his pages looked like</h2>
+   <div class="shots" id="shots">
+    <figure class="shot"><div class="frame"><img src="img/day1-16-kid-after-show-me-what-python-prints.png" alt="Predict page: his answer and Python's output side by side, the same on both lines, then a value table"></div><figcaption>Day 1. His first answer next to what Python prints, then how the values change.</figcaption></figure>
+    <figure class="shot"><div class="frame"><img src="img/day4-36-kid-kid-exercise-7.png" alt="Exercise page with Dad's message, one change about the full stop, and his code with line 4 marked look here"></div><figcaption>Day 4. The first change from Dad, with his own line 4 marked "← look here".</figcaption></figure>
+    <figure class="shot"><div class="frame"><img src="img/day5-32-kid-after-form-action-kid-exercise-10-not-to.png" alt="Today page saying the exercise is moved to tomorrow, that is OK"></div><figcaption>Day 5. After "Not today": "moved to tomorrow. That is OK."</figcaption></figure>
+    <figure class="shot"><div class="frame"><img src="img/day7-15-kid-kid-exercise-11.png" alt="Project milestone page with Dad's change about line 18 and the whole program with line 18 marked"></div><figcaption>Day 7. The hidden wrong number, found by a test he had not run yet.</figcaption></figure>
+    <figure class="shot"><div class="frame"><img src="img/day8-18-kid-kid-path.png" alt="My path page showing the next level, Repeat until, and the next project My game version 1"></div><figcaption>Day 8. His path after the project: a game comes next.</figcaption></figure>
+   </div>
+   <div class="nav"><button id="prev" type="button">Previous</button><button id="next" type="button">Next</button></div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt">
+ <div class="wrap two">
+  <div>
+   <h2>In his own words, at the end</h2>
+   <p class="said">"My ticket calculator is finished and I built it myself. I'm proud, and I like that it kept getting bigger: the age, the days, the members, the front seat. My path shows a game next. I like games."</p>
+   <h3 style="margin-top:18px">What helped him most</h3>
+   <ul>
+    <li>Step comments in the code box that say exactly where to write.</li>
+    <li>"It prints this line" and tables of check runs, so he could check himself.</li>
+    <li>One change at a time, with his own line marked.</li>
+    <li>Small steps: Predict, then Change, then Make, and one idea per milestone.</li>
+   </ul>
+  </div>
+  <div>
+   <h2>Read this with care</h2>
+   <ul>
+    <li>The child was an AI agent. Stepping out of role, it said his mistakes were "probably too clean": a real child may need Dad two or three times for one thing, freeze at an error message, or lose his place between the page and the computer.</li>
+    <li>Three of his five mistakes were fixed before sending, so the app never saw them. Dad heard about the day-6 error only by asking at dinner.</li>
+    <li>No spaced review came during the run, because of a bug in how reviews are counted. elif, <code>or</code>/<code>not</code> and nested ifs were taught on paper and marked known, so they were never drilled in the app.</li>
+    <li>The dad rewrote every praise line and most tasks. The full findings are in the four reviews in <code>sim/reviews/</code>.</li>
+   </ul>
+  </div>
+ </div>
+</section>
+
+<script>
+{
+const E=[
+{id:1,day:1,kind:"Predict",t:"Read a train with an f-string",o:"ok",mood:"calm, proud",
+ task:"Read a 3-line program and write the two lines it prints.",
+ code:'engine = "Blue Comet"\nprint(f"Engine {engine} is ready.")\nprint("The train leaves now.")',
+ what:"Predicted both lines exactly, then ran it on his computer: the same.",
+ said:"I'm a bit unsure whether the f or the braces get printed, but the Help says the name is replaced, so I think they don't.",
+ dad:"(Predict needs no review. His page said: Your answer is the same as what Python prints.)"},
+{id:2,day:1,kind:"Predict",t:"Read a train with two values",o:"ok",mood:"",
+ task:"Predict a sentence with two values in one f-string.",
+ what:"Right again. He took care with the order: platform first, then cars.",
+ said:"I like numbers. I feel calm and a little proud.",dad:""},
+{id:3,day:2,kind:"Change it",t:"Change the number of cars",o:"ok",mood:"calm",
+ task:"Change cars from 6 to 8 and check the new sentence.",
+ what:"The box already held the program, so he changed one number and sent it.",
+ said:"This is easy. The box already has the 3 lines, so I only do step 2 and change 6 to 8.",
+ dad:'You changed cars from 6 to 8, and the program prints "The Blue Line train has 8 cars." That is exactly right. Well done.'},
+{id:4,day:2,kind:"Change it",t:"Add the platform to the sentence",o:"self",mood:"",
+ task:"Add the words from platform and {platform} to an f-string.",
+ code:'print(f"The train to {place} leaves from platform{platform}.")\n# his first run printed: ...leaves from platform4.',
+ what:"His first run printed platform4. He compared it with the expected line, added the space and sent the right program.",
+ said:"I see it now. There is no space between platform and the 4. I'm a bit annoyed at myself, but it is an easy fix.",
+ dad:'You put {platform} in the f-string, and the program prints "The train to Oslo leaves from platform 4." That is exactly right. You do not need to change anything. This exercise is finished.'},
+{id:5,day:3,kind:"Make it",t:"Print a train with an f-string",o:"ok",mood:"proud",
+ task:"Write a whole program from an empty box: two variables and one f-string.",
+ code:'train_name = "Express"\nplatform = 4\nprint(f"The {train_name} leaves from platform {platform}.")',
+ what:"His first program from a blank page, right first time. Dad: solved on his own.",
+ said:"Now I write it all myself. I feel calm and a bit proud, because it's my own program.",
+ dad:"You wrote this whole program yourself. Line 3 puts {train_name} and {platform} in one f-string, and it prints the exact sentence, with the full stop. That is exactly right."},
+{id:6,day:3,kind:"Make it",t:"Print two lines about a train",o:"self",mood:"",
+ task:"Three variables, two print lines with f-strings.",
+ code:'print("It goes to {destination}.")\n# printed: It goes to {destination}.',
+ what:"He left out the f on the second print. He compared the two print lines, saw it, added the f.",
+ said:"The first one has an f before the quote and the second one does not. I feel a little annoyed, but I think I know the fix.",
+ dad:"You wrote all five lines yourself. Line 4 puts {cars} and {colour} in one f-string, and line 5 puts {destination} in another. Both lines print exactly right."},
+{id:7,day:4,kind:"Make it",t:"Write a station sentence",o:"dad",mood:"fine, curious",
+ task:'Print exactly "The train to Paris leaves at 9 and has 120 seats."',
+ code:'print(f"The train to {destination} leaves at {hour} and has {seats} seats")',
+ what:"He sent it without the full stop and did not notice. The review sent one change with his line 4 marked; round 2 was right. f-strings became \"can do\".",
+ said:"I didn't know it counted, but \"exactly\" means every letter, so it does. I feel fine about it.",
+ dad:"One small thing: the sentence in the exercise ends with a full stop. On line 4, add a full stop after the word seats... Then: You added the full stop. You checked it carefully."},
+{id:8,day:4,kind:"Fix the bug",t:"Fix the platform sentence",o:"ok",mood:"",
+ task:"The program prints 4 where Oslo should be. Add print(city) to look, fix one thing, remove the check line.",
+ code:'print(f"The train goes to {city} on platform {platform}.")',
+ what:"His first bug hunt. He followed all eight steps in order and fixed it first time.",
+ said:"This is a new kind of exercise, but it has numbered steps, so I follow them in order. I feel curious and calm.",
+ dad:"You fixed your first bug! You saw that city is Oslo, and you changed the first {platform} to {city} on line 3. You also removed the print(city) line."},
+{id:9,day:5,kind:"Project 1 of 4",t:"Ask the age and print a price",o:"ok",mood:"pleased, then tired",
+ task:"Ticket calculator, part 1: under 12 pays 5 euros, others 10. Check ages 8, 30 and 12.",
+ what:"Right first time, including the edge case, age 12.",
+ said:"This is the start of a project with four milestones. I feel calm and a bit pleased that it's a project.",
+ dad:"Your ticket program works. Age 8 gets the child price, and age 30 and age 12 get the adult price, because line 5 uses age < 12."},
+{id:0,day:5,kind:"Project 2 of 4",t:"Not today",o:"rest",mood:"",
+ task:"The second exercise of the day: seven steps, nested ifs, re-indenting old code.",
+ what:'He pressed "Not today". His page said: moved to tomorrow. That is OK.',
+ said:"That's a lot of reading and typing, and my head feels full. I know I can do it, but not now.",dad:""},
+{id:10,day:6,kind:"Project 2 of 4",t:"Add the day of the week",o:"self",mood:"rested, ready",
+ task:"Weekend, Wednesday and other days get different prices, with or, elif and an if inside each case.",
+ code:'elif day == "Wednesday"\n# SyntaxError: expected \':\'',
+ what:"Python stopped with SyntaxError: expected ':' on the elif line. He read it, added the colon, and all three checks were right.",
+ said:"I'm rested. I read the steps one at a time and do them in order. I feel ready, and I like the Wednesday price.",
+ dad:"Your ticket program now knows the days. You also told me Python said \"expected ':'\" and you added the colon yourself. That is real debugging."},
+{id:11,day:7,kind:"Project 3 of 4",t:"Add a member discount",o:"dad",mood:"tired, then fine",
+ task:"Keep the price in a variable, take 2 euros off for members and people 65 or older, print with an f-string.",
+ code:'elif day == "Wednesday":\n    if age < 12:\n        price = 5   # should be 4',
+ what:"Copying six lines, he put 5 where 4 belonged. All four checks passed, because none tried a child on Wednesday. The review caught it and asked him to run that case.",
+ said:"Dad says it was his mistake for not testing a child on Wednesday, but I see it was my number. I feel a bit embarrassed, then fine.",
+ dad:"One number changed. My four checks did not test a child on Wednesday, so they missed it. Then: You found the number with a test, like real programmers do."},
+{id:12,day:8,kind:"Project 4 of 4",t:"Add a front seat for children",o:"ok",mood:"calm, proud",
+ task:"Only children are asked about a front seat, which costs 1 euro more. Six checks.",
+ what:"Four new lines, right first time; all six checks right.",
+ said:"I count the spaces: 0 for the first if, 4 inside it, 8 inside the second if. I feel calm and a little proud that it's the last one.",
+ dad:"Your ticket calculator is finished. You built it yourself, step by step: the age, the days, the members, and now the front seat. Well done."}];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const label={ok:"Right first time",self:"Fixed it himself",dad:"Dad sent one change",rest:"Not today"};
+const days=[1,2,3,4,5,6,7,8];
+document.getElementById("line").innerHTML=days.map(d=>{
+ const es=E.filter(e=>e.day===d);
+ const mood=es.map(e=>e.mood).filter(Boolean).join(", ");
+ return `<div class="stop"><div class="cars">${es.map(e=>`<a class="car ${e.o}" href="#ex-${e.id}" title="${esc(label[e.o])}"><span class="k"><b>${esc(e.t)}</b>${esc(e.kind)}</span></a>`).join("")}</div><div class="rail"></div><div class="st"><b>Day ${d}</b><span>${esc(mood)}</span></div></div>`}).join("");
+document.getElementById("cards").innerHTML=E.map(e=>`<article class="card" id="ex-${e.id}">
+<header><span class="day">Day ${e.day}</span><h3>${esc(e.t)}</h3><span class="chip ${e.o}">${esc(e.kind)} · ${esc(label[e.o])}</span></header>
+<p class="what"><b>Asked:</b> ${esc(e.task)}</p>
+${e.code?`<pre>${esc(e.code)}</pre>`:""}
+<p class="what">${esc(e.what)}</p>
+<p class="said">“${esc(e.said)}”</p>
+${e.dad?`<div class="dadsays"><b>Dad's message</b>${esc(e.dad)}</div>`:""}
+</article>`).join("");
+document.getElementById("prog").textContent=`# Step 1: ask the age
+age = int(input("Age: "))
+
+# Step 2: ask the day
+day = input("Day: ")
+
+# Step 3: ask if the person is a member
+member = input("Member? ")
+
+# Step 4: find the price for the day and the age
+if day == "Saturday" or day == "Sunday":
+    if age < 12:
+        price = 7
+    else:
+        price = 12
+elif day == "Wednesday":
+    if age < 12:
+        price = 4
+    else:
+        price = 9
+else:
+    if age < 12:
+        price = 5
+    else:
+        price = 10
+
+# Step 5: if member is yes or age is 65 or more, take 2 euros off
+if member == "yes" or age >= 65:
+    price = price - 2
+
+# Step 6: if the age is less than 12, ask about a seat at the front
+if age < 12:
+    front = input("Front seat? ")
+    if front == "yes":
+        price = price + 1
+
+# Step 7: print the price with an f-string
+print(f"Ticket: {price} euros")`;
+const sc=document.getElementById("shots");
+const step=dir=>{const w=sc.querySelector(".shot").offsetWidth+16;sc.scrollBy({left:dir*w,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})};
+document.getElementById("prev").addEventListener("click",()=>step(-1));
+document.getElementById("next").addEventListener("click",()=>step(1));
+sc.tabIndex=0;sc.addEventListener("keydown",e=>{if(e.key==="ArrowRight")step(1);if(e.key==="ArrowLeft")step(-1)});
+}
+</script>
+</body>
+</html>
