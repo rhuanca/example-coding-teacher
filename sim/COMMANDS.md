@@ -3958,3 +3958,144 @@ cd /home/renanhuanca/src-mydev/example-coding-teacher; cat >> sim/JOURNAL.md <<'
 EOF
 grep -c 'sk-ant' sim/COMMANDS.md sim/JOURNAL.md sim/reviews/*.md sim/work/* 2>/dev/null | grep -v ':0' || echo "no key-like strings"; ls sim; git add .gitignore sim/; git status --short | head -40; git diff --cached --stat | tail -3
 ```
+
+## 2026-12-08 12:20:25 — Show the matching line with any key-like text masked
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; grep -n 'sk-ant' sim/COMMANDS.md | sed -E 's/(sk-ant[-_A-Za-z0-9]{0,6})[A-Za-z0-9_-]*/\1…[REDACTED-IN-DISPLAY]/g' | cut -c1-300
+```
+
+## 2026-12-08 12:20:31 — Look for API key assignments in the run files
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; grep -nE 'ANTHROPIC_API_KEY=[^"$ ]' sim/COMMANDS.md sim/*.sh | cut -c1-120 || echo "no key assignments"; grep -n '^KEY_FILE' sim/start.sh
+```
+
+## 2026-12-08 12:20:42 — Commit the test-run files
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; git commit -q -F - <<'EOF'
+Test run: 8 simulated days with dad and kid agents, and four reviews
+
+A recorded run of the app on this machine, nothing installed: the server ran
+from this folder on 127.0.0.1:8765 with its own database (sim/sim.db, not
+committed), real Claude AI, and two role agents (dad, kid) driven in headless
+Chromium through Playwright (uv run --with playwright, not a project dependency).
+
+- sim/: start/stop scripts, setup, next_day (moves stored dates one day back),
+  the browser helper, the command-log hook script, the role briefs.
+- sim/JOURNAL.md: day by day, the exercises, the dad's edits, the kid's code and
+  mistakes, the reviews and pictures, AI calls (21 in total), friction found.
+- sim/COMMANDS.md: every shell command run, logged by a hook.
+- sim/work/: the exact texts typed: wishes, edited tasks, the kid's programs.
+- sim/reviews/: UX, critic, progress tracker and teaching-expert reports.
+- .gitignore: the run database, browser sessions, server log and pid, and the
+  screenshots (43 MB, kept in the folder).
+
+Bugs found and not fixed here: spaced reviews count any exercise finished
+after "can do" (the 2-day review was lost); the dad's wish is cut to 300
+characters before it reaches the AI; see the reviews for the rest.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -4; git status --short | head
+```
+
+## 2026-12-08 12:21:02 — Run the test suite
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | tail -3
+```
+
+## 2026-12-08 12:22:29 — Confirm the run server is gone
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; ps -ef | grep -E 'teacher serve' | grep -v grep || echo "no server process"; ls sim/server.pid 2>/dev/null || echo "no pid file"
+```
+
+## 2026-12-08 12:23:13 — Check sizes of candidate screenshots
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher/sim/screenshots; ls -la day1-16-kid-after-show-me-what-python-prints.png day4-36-kid-kid-exercise-7.png day5-32-kid-after-form-action-kid-exercise-10-not-to.png day5-13-kid-kid-exercise-9.png day8-18-kid-kid-path.png day4-31-dad-parent-exercise-7.png day8-16-dad-parent-progress.png | awk '{print $5, $9}'; python3 -c "
+import struct
+for f in ['day1-16-kid-after-show-me-what-python-prints.png','day4-36-kid-kid-exercise-7.png','day5-32-kid-after-form-action-kid-exercise-10-not-to.png','day8-18-kid-kid-path.png']:
+    d=open(f,'rb').read(24); print(f, struct.unpack('>II',d[16:24]))"
+```
+
+## 2026-12-08 12:23:43 — Copy chosen screenshots into the artifact folder
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; mkdir -p sim/artifact/img; for f in day1-16-kid-after-show-me-what-python-prints day4-36-kid-kid-exercise-7 day5-32-kid-after-form-action-kid-exercise-10-not-to day7-15-kid-kid-exercise-11 day8-18-kid-kid-path; do cp sim/screenshots/$f.png sim/artifact/img/; done; ls -la sim/artifact/img | awk '{print $5,$9}'; cat sim/work/d8-kid-e12.py | wc -l
+```
+
+## 2026-12-08 12:25:01 — Render the page at two widths and check for errors
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; cat > /tmp/claude-1001/s/603701673153/scratchpad/look.py <<'EOF'
+import sys
+from playwright.sync_api import sync_playwright
+url="file:///home/renanhuanca/src-mydev/example-coding-teacher/sim/artifact/index.html"
+with sync_playwright() as p:
+    b=p.chromium.launch()
+    for w,h,n in [(1200,900,"wide"),(400,900,"phone")]:
+        pg=b.new_page(viewport={"width":w,"height":h}); errs=[]
+        pg.on("pageerror",lambda e:errs.append(str(e)))
+        pg.goto(url); pg.wait_for_timeout(500)
+        pg.screenshot(path=f"/tmp/claude-1001/s/603701673153/scratchpad/look-{n}.png")
+        print(n, "scrollWidth", pg.evaluate("document.documentElement.scrollWidth"), "errors", errs, "cards", pg.evaluate("document.querySelectorAll('.card').length"))
+    b.close()
+EOF
+uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/look.py
+```
+
+## 2026-12-08 12:25:04 — Render the page with the Chrome fallback
+
+```bash
+cd /home/renanhuanca/src-mydev/example-coding-teacher; sed -i 's/b=p.chromium.launch()/b=p.chromium.launch(channel="chrome")/' /tmp/claude-1001/s/603701673153/scratchpad/look.py; uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/look.py
+```
+
+## 2026-12-08 13:55:42 — Commit the artifact folder only
+
+```bash
+git add sim/artifact && git status --short && git commit -q -m "Artifact: summary page of the 8-day test run
+
+The page published as \"Eight days of Python\": each exercise, the kid's
+code, mistakes and reactions, the dad's messages, and five screenshots.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF" && git log --oneline -1 --stat
+```
+
+## 2026-12-08 23:14:04 — Check deploy files, unpushed commits, and follow-ups
+
+```bash
+ls; echo ---; git log --oneline origin/main..main 2>/dev/null | head -20; git branch -vv | head; echo ---; cat /home/renanhuanca/.claude/projects/-home-renanhuanca-src-mydev-example-coding-teacher/memory/project-followups.md; echo ---; sed -n 1,200p DEPLOY.md 2>/dev/null
+```
+
+## 2026-12-08 23:14:09 — See what changed for deployment since origin/main
+
+```bash
+git diff --stat origin/main main -- env.example deploy.sh DEPLOY.md pyproject.toml uv.lock src/coding_teacher/schema.sql; git diff origin/main main -- env.example pyproject.toml | head -60; grep -n "user_version\|SCHEMA_VERSION" -r src/coding_teacher/*.py | head; git diff origin/main main --stat | tail -3; grep -rn "check-curriculum\|def main\|add_parser" src/coding_teacher/cli.py 2>/dev/null | head -20
+```
+
+## 2026-12-08 23:14:11 — Read the DEPLOY.md change and mark-known usage
+
+```bash
+git diff origin/main main -- DEPLOY.md; sed -n 120,175p src/coding_teacher/cli.py | grep -n "mark-known\|levels\|skills" | head; grep -n "migrat\|existing\|old exercises\|review_due\|reviews end" README.md | head
+```
+
+## 2026-12-08 23:15:33 — Show uncommitted changes
+
+```bash
+git status --short
+```
+
+## 2026-12-08 23:15:36 — Commit the command log
+
+```bash
+git add sim/COMMANDS.md && git commit -q -m "Command log: the artifact and deploy-check commands
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF" && git log --oneline -1 && git status --short && git rev-list --count origin/main..main
+```
