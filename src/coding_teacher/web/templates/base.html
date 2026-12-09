@@ -15,6 +15,7 @@
     {% if role == "kid" %}
       <a class="home" href="/kid"{{ current_page("/kid") }}>Today</a>
       <a href="/kid/path"{{ current_page("/kid/path") }}>My path</a>
+      <a href="/kid/words"{{ current_page("/kid/words") }}>Words I know</a>
       <a id="badge" class="badge" href="/kid" aria-live="polite"></a>
     {% elif role == "parent" %}
       <a class="home" href="/parent"{{ current_page("/parent") }}>Home</a>

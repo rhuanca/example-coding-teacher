@@ -200,3 +200,7 @@ pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius:
 li.CodeMirror-hint-active { background: #e4eef3; color: inherit; }
 li.CodeMirror-hint-active .hint-about { color: inherit; }
 .CodeMirror-hint.hint-none { color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+/* Kid: Words I know. One skill after another, a line between them. */
+.words-skill + .words-skill { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.5rem; }
+.words-skill h3 { margin-bottom: 0.25rem; }

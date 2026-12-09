@@ -235,6 +235,42 @@ class PredictRunTest(WebTestCase):
         self.assertNotIn("your computer", page)
 
 
+class WordsPageTest(WebTestCase):
+    def page(self):
+        return self.login("kid").get("/kid/words").text
+
+    def test_nothing_started_yet(self):
+        page = self.page()
+        self.assertIn("You have not started a skill yet.", page)
+        self.assertIn('href="/kid/words" aria-current="page">Words I know</a>', page)
+
+    def test_the_skill_of_an_open_exercise_with_its_example(self):
+        service.create_exercise(self.conn, "T", "B", skill_id="print_input")
+        page = self.page()
+        self.assertIn("Level 1: Basics", page)
+        self.assertIn("I can show text with print and ask a question with input.", page)
+        self.assertIn("<code>input</code>", page)
+        self.assertIn("What is your name?", page, "the example")
+        self.assertNotIn("for loops", page, "nothing he has not started")
+
+    def test_known_skills_are_listed_and_later_levels_are_not(self):
+        service.mark_skills(self.conn, LADDER, [s.id for s in LADDER.level("L1").skills],
+                            "known")
+        page = self.page()
+        self.assertIn("for loops with range", page)
+        self.assertNotIn("Level 2", page)
+        self.assertNotIn("<code>def</code>", page)
+
+    def test_for_the_kid_only(self):
+        self.assertEqual(self.client().get("/kid/words").headers["location"], "/login")
+
+    def test_linked_under_the_editor(self):
+        ex = service.create_exercise(self.conn, "T", "B", skill_id="print_input")
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn('<a href="/kid/words" target="_blank" rel="noopener">Words I know '
+                      "(opens in a new tab)</a>", page)
+
+
 class CompletionTest(WebTestCase):
     def page(self, exercise_id):
         return self.login("kid").get(f"/kid/exercise/{exercise_id}").text

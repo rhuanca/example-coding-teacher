@@ -246,6 +246,15 @@ def create_app(
         return FileResponse(HERE / "static" / "sw.js", media_type="text/javascript",
                             headers={"Cache-Control": "no-cache"})
 
+    @app.get("/kid/words")
+    async def kid_words_page(request: Request, _: int = kid_only):
+        open_skills = frozenset(e.skill_id for e in service.list_exercises(conn)
+                                if e.skill_id and e.status is not Status.DONE)
+        return render(request, "kid/words.html",
+                      groups=curriculum.started_skills(
+                          ladder, service.skill_states(conn, ladder), open_skills),
+                      level_number={lv.id: n for n, lv in enumerate(ladder.levels, 1)})
+
     @app.get("/kid/path")
     async def kid_path(request: Request, _: int = kid_only):
         states = service.skill_states(conn, ladder)

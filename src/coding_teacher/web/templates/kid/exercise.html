@@ -218,6 +218,7 @@
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <label for="code">Your code</label>
     <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
+    <p class="small"><a href="/kid/words" target="_blank" rel="noopener">Words I know (opens in a new tab)</a></p>
     {# Round 1 starts from the given program; later rounds from the code he sent. #}
     <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
               data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>

@@ -193,6 +193,19 @@ def taught_words(ladder: Ladder, states: dict[str, "SkillState"],
     return list(words.items())
 
 
+def started_skills(ladder: Ladder, states: dict[str, "SkillState"],
+                   also: frozenset[str] = frozenset()) -> list[tuple[Level, list[Skill]]]:
+    """The skills he has started, and those in `also` (skills of his open
+    exercises), grouped by level in ladder order. For his "Words I know" page."""
+    groups = []
+    for level in ladder.levels:
+        skills = [s for s in level.skills
+                  if s.id in also or states[s.id].status is not Status.NOT_STARTED]
+        if skills:
+            groups.append((level, skills))
+    return groups
+
+
 # ---------- progress ----------
 
 @dataclass(frozen=True)

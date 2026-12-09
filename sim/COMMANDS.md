@@ -7126,3 +7126,191 @@ Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
 EOF
 git log --oneline -1; git status --short
 ```
+
+## 2026-12-09 07:51:45 — Read base nav and the kid path route
+
+```bash
+sed -n 1,45p src/coding_teacher/web/templates/base.html; grep -n '@app.get("/kid/path")' -A22 src/coding_teacher/web/app.py
+```
+
+## 2026-12-09 07:52:00 — Add the Words I know page, nav link and editor link
+
+```bash
+python3 - <<'EOF'
+root='/home/renanhuanca/src-mydev/example-coding-teacher/'
+def edit(path, reps):
+    p=root+path; s=open(p).read()
+    for a,b in reps:
+        assert s.count(a)==1,(path,a); s=s.replace(a,b)
+    open(p,'w').write(s)
+
+edit('src/coding_teacher/curriculum.py', [('''# ---------- progress ----------
+''','''def started_skills(ladder: Ladder, states: dict[str, "SkillState"],
+                   also: frozenset[str] = frozenset()) -> list[tuple[Level, list[Skill]]]:
+    """The skills he has started, and those in `also` (skills of his open
+    exercises), grouped by level in ladder order. For his "Words I know" page."""
+    groups = []
+    for level in ladder.levels:
+        skills = [s for s in level.skills
+                  if s.id in also or states[s.id].status is not Status.NOT_STARTED]
+        if skills:
+            groups.append((level, skills))
+    return groups
+
+
+# ---------- progress ----------
+''')])
+
+edit('src/coding_teacher/web/app.py', [('''    @app.get("/kid/path")''','''    @app.get("/kid/words")
+    async def kid_words_page(request: Request, _: int = kid_only):
+        open_skills = frozenset(e.skill_id for e in service.list_exercises(conn)
+                                if e.skill_id and e.status is not Status.DONE)
+        return render(request, "kid/words.html",
+                      groups=curriculum.started_skills(
+                          ladder, service.skill_states(conn, ladder), open_skills),
+                      level_number={lv.id: n for n, lv in enumerate(ladder.levels, 1)})
+
+    @app.get("/kid/path")''')])
+
+edit('src/coding_teacher/web/templates/base.html', [('''      <a href="/kid/path"{{ current_page("/kid/path") }}>My path</a>
+''','''      <a href="/kid/path"{{ current_page("/kid/path") }}>My path</a>
+      <a href="/kid/words"{{ current_page("/kid/words") }}>Words I know</a>
+''')])
+
+edit('src/coding_teacher/web/templates/kid/exercise.html', [('''    <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
+''','''    <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
+    <p class="small"><a href="/kid/words" target="_blank" rel="noopener">Words I know (opens in a new tab)</a></p>
+''')])
+
+open(root+'src/coding_teacher/web/templates/kid/words.html','w').write('''{% extends "base.html" %}
+{% block title %}Words I know{% endblock %}
+{% block heading %}Words I know{% endblock %}
+{% from "_macros.html" import numbered %}
+
+{% block content %}
+{# Only skills he has started: nothing from the levels ahead. #}
+{% if not groups %}
+<p class="card">You have not started a skill yet. When you start one, its words come here.</p>
+{% else %}
+<p>The Python words of the skills you have started, each with an example.</p>
+{% for level, skills in groups %}
+<section class="card words-level">
+  <h2>Level {{ level_number[level.id] }}: {{ level.title }}</h2>
+  {% for skill in skills %}
+  <div class="words-skill" id="{{ skill.id }}">
+    <h3>{{ skill.title }}</h3>
+    <p>{{ skill.can_do }}</p>
+    {% if skill.keywords %}<p>Words: {% for word in skill.keywords %}<code>{{ word }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if skill.example %}{{ numbered(skill.example) }}{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endif %}
+<p><a class="button" href="/kid">Back to Today</a></p>
+{% endblock %}
+''')
+EOF
+grep -n "^from coding_teacher.core import" -A6 src/coding_teacher/web/app.py | grep -n Status; cat >> src/coding_teacher/web/static/style.css <<'EOF'
+
+/* Kid: Words I know. One skill after another, a line between them. */
+.words-skill + .words-skill { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.5rem; }
+.words-skill h3 { margin-bottom: 0.25rem; }
+EOF
+```
+
+## 2026-12-09 07:52:09 — Add Words I know tests and run them
+
+```bash
+grep -n "def mark_skills" -A3 src/coding_teacher/service.py | head -4; python3 - <<'EOF'
+p='/home/renanhuanca/src-mydev/example-coding-teacher/tests/test_ide.py'; s=open(p).read()
+a='''
+
+class CompletionTest(WebTestCase):'''
+b='''
+
+class WordsPageTest(WebTestCase):
+    def page(self):
+        return self.login("kid").get("/kid/words").text
+
+    def test_nothing_started_yet(self):
+        page = self.page()
+        self.assertIn("You have not started a skill yet.", page)
+        self.assertIn('href="/kid/words" aria-current="page">Words I know</a>', page)
+
+    def test_the_skill_of_an_open_exercise_with_its_example(self):
+        service.create_exercise(self.conn, "T", "B", skill_id="print_input")
+        page = self.page()
+        self.assertIn("Level 1: Basics", page)
+        self.assertIn("I can show text with print and ask a question with input.", page)
+        self.assertIn("<code>input</code>", page)
+        self.assertIn("What is your name?", page, "the example")
+        self.assertNotIn("for loops", page, "nothing he has not started")
+
+    def test_known_skills_are_listed_and_later_levels_are_not(self):
+        service.mark_skills(self.conn, LADDER, [s.id for s in LADDER.level("L1").skills],
+                            "known")
+        page = self.page()
+        self.assertIn("for loops with range", page)
+        self.assertNotIn("Level 2", page)
+        self.assertNotIn("<code>def</code>", page)
+
+    def test_for_the_kid_only(self):
+        self.assertEqual(self.client().get("/kid/words").headers["location"], "/login")
+
+    def test_linked_under_the_editor(self):
+        ex = service.create_exercise(self.conn, "T", "B", skill_id="print_input")
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn('<a href="/kid/words" target="_blank" rel="noopener">Words I know '
+                      "(opens in a new tab)</a>", page)
+
+
+class CompletionTest(WebTestCase):'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest tests.test_ide 2>&1 | tail -12
+```
+
+## 2026-12-09 07:52:21 — Run suite and ruff; screenshot the Words page
+
+```bash
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"; uvx ruff check --output-format=concise src/coding_teacher/curriculum.py src/coding_teacher/web/app.py tests/test_ide.py; cat > /tmp/claude-1001/s/603701673153/scratchpad/wordsshot.py <<'EOF'
+import sys
+from pathlib import Path
+sys.path.insert(0, "/home/renanhuanca/src-mydev/example-coding-teacher/sim/ide")
+sys.path.insert(0, "/home/renanhuanca/src-mydev/example-coding-teacher")
+from spike import BASE, SHOTS, serve
+from playwright.sync_api import sync_playwright
+from coding_teacher import service
+from tests.support import LADDER
+from tests.test_web import PASSWORD
+case = serve()
+service.mark_skills(case.conn, LADDER, ["print_input", "variables"], "known")
+service.create_exercise(case.conn, "T", "B", skill_id="for_range")
+with sync_playwright() as p:
+    b = p.chromium.launch(channel="chrome")
+    page = b.new_context(viewport={"width": 1100, "height": 900}).new_page()
+    page.goto(BASE + "/login"); page.fill("#username", "kid"); page.fill("#password", PASSWORD)
+    page.click("button[type=submit]"); page.goto(BASE + "/kid/words")
+    page.screenshot(path=str(SHOTS / "words.png"), full_page=True); b.close()
+EOF
+timeout 120 uv run -q --with playwright python /tmp/claude-1001/s/603701673153/scratchpad/wordsshot.py && echo shot-ok
+```
+
+## 2026-12-09 07:55:58 — Commit step 6 and list DEPLOY.md headings
+
+```bash
+git add -A sim/COMMANDS.md src/coding_teacher tests && git commit -q -F - <<'EOF'
+IDE step 6: "Words I know" page for the kid
+
+- /kid/words: the skills he has started (and those of his open exercises),
+  by level, each with its "I can" line, words and example. Nothing from the
+  levels ahead.
+- Linked in the kid's menu and under the editor (new tab, so his code and
+  Python stay put). 5 new tests (521 total).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -1; git status --short; grep -n "^#" DEPLOY.md
+```
