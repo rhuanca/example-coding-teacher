@@ -79,9 +79,17 @@ class SuggestTest(unittest.TestCase):
             self.suggest(generator=FakeGenerator(fail_with=AIFailed("busy")))
         self.assertEqual(len(self.suggest()), 2)
 
-    def test_long_topic_is_cut(self):
-        self.suggest("x" * 5000)
-        self.assertEqual(len(self.generator.calls[0][2]), service.MAX_TOPIC)
+    def test_a_long_wish_reaches_the_ai_whole(self):
+        wish = "Trains. " * 140  # 1,120 characters, like the test run's longest
+        self.suggest(wish)
+        self.assertEqual(self.generator.calls[0][2], wish.strip())
+
+    def test_a_too_long_wish_is_refused_before_any_ai_call(self):
+        with self.assertRaises(AIFailed) as e:
+            self.suggest("x" * (service.MAX_TOPIC + 1))
+        self.assertIn("shorter than", str(e.exception))
+        self.assertEqual(self.generator.calls, [])
+        self.assertEqual(service.llm_calls_today(self.conn), 0)
 
     def test_add_as_written(self):
         draft = self.suggest()[0]

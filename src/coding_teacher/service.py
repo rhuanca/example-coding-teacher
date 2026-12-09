@@ -25,7 +25,7 @@ GenerateFn = Callable[[Target, list[str], list[str], str], Awaitable[Generated]]
 # bot share it): suggest(topic, skill_id=None, kind=None) -> drafts
 Suggest = Callable[..., Awaitable[list["Draft"]]]
 
-MAX_TOPIC = 300
+MAX_TOPIC = 2000  # the parent's wish; a longer one is refused, never cut
 BUSY_MESSAGE = "The AI is already writing suggestions. Wait a moment, then reload."
 _suggesting = False  # one suggestion request at a time (a second one would cost a call)
 
@@ -676,6 +676,10 @@ async def suggest_exercises(conn: sqlite3.Connection, ladder: curriculum.Ladder,
         raise AIFailed(BUSY_MESSAGE)
     if not core.can_call_llm(llm_calls_today(conn), daily_cap):
         raise AIFailed(SUGGEST_CAP_MESSAGE)
+    topic = topic.strip()
+    if len(topic) > MAX_TOPIC:
+        raise AIFailed(f"Your wish is {len(topic)} characters long. Make it shorter than "
+                       f"{MAX_TOPIC}, then ask again. No AI call was used.")
     try:
         step, target = plan_target(conn, ladder, skill_id, kind)
     except ValueError as e:
@@ -687,7 +691,7 @@ async def suggest_exercises(conn: sqlite3.Connection, ladder: curriculum.Ladder,
         ).lastrowid
     _suggesting = True
     try:
-        generated = await generate_fn(target, titles, messages, topic.strip()[:MAX_TOPIC])
+        generated = await generate_fn(target, titles, messages, topic)
     finally:
         _suggesting = False
     with conn:
