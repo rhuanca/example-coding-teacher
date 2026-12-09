@@ -124,6 +124,16 @@ class ProjectServiceTest(unittest.TestCase):
         milestone_exercise(self.conn, "L3", 3, GAME_V1)
         self.assertEqual(service.previous_version(self.conn, LADDER, "L4"), GAME_V1)
 
+    def test_earlier_version_to_read_beside_the_new_one(self):
+        self.assertIsNone(service.earlier_version(self.conn, LADDER, "L4"), "no version 1 yet")
+        milestone_exercise(self.conn, "L2", 4, "ticket = 5")
+        self.assertIsNone(service.earlier_version(self.conn, LADDER, "L3"),
+                          "My game is a new program, not the ticket calculator")
+        milestone_exercise(self.conn, "L3", 3, GAME_V1)
+        self.assertEqual(service.earlier_version(self.conn, LADDER, "L4"),
+                         ("My game, version 1", GAME_V1))
+        self.assertIsNone(service.earlier_version(self.conn, LADDER, "nope"))
+
     def test_the_last_version_he_sent_is_carried(self):
         ex = milestone_exercise(self.conn, "L3", 1)
         with self.conn:
@@ -301,3 +311,25 @@ class ProjectDbAndCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EarlierVersionPageTest(WebTestCase):
+    def test_version_2_shows_version_1_to_read(self):
+        milestone_exercise(self.conn, "L3", 3, GAME_V1)
+        ex = milestone_exercise(self.conn, "L4", 1)
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn("My game, version 1: your finished program (to read, not to change)", page)
+        self.assertIn("guess = int(input())", page)
+
+    def test_his_program_so_far_is_in_the_box(self):
+        ex = service.create_exercise(self.conn, "m2", "Build it.", project_level="L4",
+                                     milestone=2, code="def pick_secret():\n    return 7")
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn("It is also in the box below. Add the new part there.", page)
+        self.assertNotIn("Copy it into your file", page)
+
+    def test_a_fresh_project_shows_no_earlier_version(self):
+        milestone_exercise(self.conn, "L2", 4, "ticket = 5")
+        ex = milestone_exercise(self.conn, "L3", 1)
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertNotIn("your finished program", page)

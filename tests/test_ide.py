@@ -214,6 +214,27 @@ class ExerciseEditorTest(WebTestCase):
         self.assertNotIn("codemirror.css", page)
 
 
+class PredictRunTest(WebTestCase):
+    def test_run_comes_after_he_answers_on_a_read_only_program(self):
+        kid = self.login("kid")
+        ex = service.create_exercise(self.conn, "P", "Read it.", skill_id="elif", kind="predict",
+                                     code="print(1)\nprint(2)", answer="1\n2")
+        page = kid.get(f"/kid/exercise/{ex}").text
+        self.assertNotIn("ide.js", page, "no Run before he writes his answer")
+        self.assertNotIn("print(1)", page[page.index('id="result"'):], "the program is above")
+        token = self.csrf(kid, f"/kid/exercise/{ex}")
+        kid.post(f"/kid/exercise/{ex}/predict", data={"_csrf": token, "prediction": "1\n2"})
+        page = kid.get(f"/kid/exercise/{ex}").text
+        self.assertIn("Now run the program", page)
+        self.assertIn('<textarea id="code" rows="2" readonly spellcheck="false">print(1)\nprint(2)'
+                      "</textarea>", page)
+        self.assertNotIn('name="code"', page, "nothing to send")
+        self.assertIn("/static/ide.js", page)
+        self.assertNotIn("taught-words", page, "no words to complete in a program he only reads")
+        self.assertIn("Press Run. Did it print the same", page)
+        self.assertNotIn("your computer", page)
+
+
 class CompletionTest(WebTestCase):
     def page(self, exercise_id):
         return self.login("kid").get(f"/kid/exercise/{exercise_id}").text

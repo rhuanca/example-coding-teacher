@@ -103,6 +103,27 @@ def main() -> int:
         results.append("sent code equals the editor: " + str(sent.replace("\r\n", "\n") == kept))
         drafts = page.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('draft-'))")
         results.append("drafts left after sending: " + repr(drafts))
+
+        # Predict: after his answer, Run on the program he cannot change.
+        pr = service.create_exercise(case.conn, "Predict", "Read it.", skill_id="for_range",
+                                     kind="predict", code="for i in range(3):\n    print(i)",
+                                     answer="0\n1\n2")
+        page.goto(f"{BASE}/kid/exercise/{pr}")
+        page.fill("#prediction", "0\n1\n2")
+        page.click("button.primary")
+        page.wait_for_function("() => document.querySelector('.ide-status')"
+                               ".textContent.includes('Python is ready')", timeout=60000)
+        page.click(".CodeMirror-line >> nth=0")
+        page.keyboard.type("XX")
+        results.append("Predict program unchanged after typing: "
+                       + str(code(page) == "for i in range(3):\n    print(i)"))
+        page.click("button.run")
+        page.wait_for_function("() => document.querySelector('.ide-status')"
+                               ".textContent.includes('finished')", timeout=30000)
+        results.append("Predict Run prints: " + repr(page.inner_text("pre.console")))
+        page.screenshot(path=str(SHOTS / "predict-run.png"), full_page=True)
+        page.click("button[value=yes]")
+        results.append("after yes: " + str("You ran the program. Thank you." in page.content()))
         browser.close()
     print("\n".join(results))
     print("PROBLEMS:" if problems else "No console errors.")

@@ -5,7 +5,7 @@
 #   - A skill `id` is stored with every exercise: never change or reuse one.
 #     To drop a skill, delete it; its old exercises then show "(removed skill)".
 #   - `steps` are the kinds of exercise for the skill, in this order:
-#       predict  - read a program, write what it prints, then run it
+#       predict  - read a program, write what it prints, then press Run
 #       parsons  - put the lines of a program in the right order
 #       fix      - find and fix one bug
 #       modify   - change a working program
@@ -29,8 +29,8 @@
 # The path (chosen 2026-12-07 after two architects' drafts and two consultant
 # reviews): a concept ladder, with one game of his own that grows from Level 3
 # to Level 6 (version 1 guessing game, 2 rebuilt from functions, 3 scores in
-# a list, 4 a menu). Each version is a new file copied from the last one: his
-# finished version is never overwritten. From Level 7 he chooses at the start
+# a list, 4 a menu). Each version starts from the last one, which the page shows
+# beside it to read: his finished version is never overwritten. From Level 7 he chooses at the start
 # of each level: a fresh game, or the next version of his own game.
 # Conventions for exercises:
 #   - Bugs are planted only in small exercises, never in his own game.
@@ -187,7 +187,7 @@ if age > 7:
 [[level]]
 id = "L3"
 title = "Repeat until"
-capstone = "My game, version 1: a guessing game (he names it; save it as version_1.py). Milestone 1: the player guesses one secret number until right (while). Milestone 2: the computer picks it with random and says higher or lower. Milestone 3: count the guesses and stop after 7 with break."
+capstone = "My game, version 1: a guessing game (he names it). Milestone 1: the player guesses one secret number until right (while). Milestone 2: the computer picks it with random and says higher or lower. Milestone 3: count the guesses and stop after 7 with break."
 max_lines = 35
 milestone_names = [
   "Guess my secret number until you get it right",
@@ -248,7 +248,7 @@ print(number)'''
 [[level]]
 id = "L4"
 title = "Functions"
-capstone = "My game, version 2: copy version_1.py to version_2.py and rebuild it from functions; it plays exactly the same. Milestone 1: a function pick_secret() that returns the secret number. Milestone 2: a function ask_guess() that returns the guess. Milestone 3: a function play_round() that plays one game and returns the number of guesses. Milestone 4: count the lines of both versions, and change the highest number in one place only."
+capstone = "My game, version 2: rebuild version 1 from functions; it plays exactly the same. Milestone 1: a function pick_secret() that returns the secret number. Milestone 2: a function ask_guess() that returns the guess. Milestone 3: a function play_round() that plays one game and returns the number of guesses. Milestone 4: count the lines of both versions, and change the highest number in one place only."
 max_lines = 45
 milestone_names = [
   "Picking the secret number becomes a function",
@@ -298,7 +298,7 @@ print(double(4))'''
 [[level]]
 id = "L5"
 title = "Lists"
-capstone = "My game, version 3 (a copy of version 2): keep the score of every round in a list. Milestone 1: play rounds until the player types done; append each number of guesses to a list. Milestone 2: functions best(scores) and total(scores), written with loops. Milestone 3: show every round with its position, and remove the worst round."
+capstone = "My game, version 3 (it starts from version 2): keep the score of every round in a list. Milestone 1: play rounds until the player types done; append each number of guesses to a list. Milestone 2: functions best(scores) and total(scores), written with loops. Milestone 3: show every round with its position, and remove the worst round."
 max_lines = 50
 milestone_names = [
   "Play again and again, and keep every score",
@@ -358,7 +358,7 @@ for n in nums:
 [[level]]
 id = "L6"
 title = "Menus"
-capstone = "My game, version 4 (a copy of version 3): a menu. Milestone 1: the menu shows again until Quit. Milestone 2: choices Play and Scores, each a function. Milestone 3: choices Best and Clear scores. Milestone 4: a wrong choice or a word instead of a number gets a calm message, not a crash."
+capstone = "My game, version 4 (it starts from version 3): a menu. Milestone 1: the menu shows again until Quit. Milestone 2: choices Play and Scores, each a function. Milestone 3: choices Best and Clear scores. Milestone 4: a wrong choice or a word instead of a number gets a calm message, not a crash."
 max_lines = 70
 milestone_names = [
   "A menu that comes back until you choose Quit",

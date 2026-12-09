@@ -53,3 +53,21 @@
 {% endif %}
 </div>
 {%- endmacro %}
+
+{# Run his program in his browser (ide.js), under the editor (editor.js, #code).
+   Hidden until Python can start. Inside a form, nothing here sends the form. #}
+{% macro run_console() -%}
+    <section class="ide" aria-label="Run your program" hidden>
+      <p class="ide-buttons">
+        <button type="button" class="run">Run</button>
+        <button type="button" class="stop">Stop</button>
+      </p>
+      <p class="ide-status" aria-live="polite"></p>
+      <pre class="console" role="log" aria-label="What your program prints"></pre>
+      <div class="console-input" hidden>
+        <label for="console-answer">Your answer</label>
+        <input id="console-answer" autocomplete="off" spellcheck="false" autocapitalize="none">
+        <button type="button">Send answer</button>
+      </div>
+    </section>
+{%- endmacro %}

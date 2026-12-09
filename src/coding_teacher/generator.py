@@ -93,8 +93,8 @@ KIND_RULES = {
         "Predict: the child reads a program, writes what it prints, then runs it. "
         "code: a short program (5 to 15 lines) that uses the skill, with no input(). "
         "answer: exactly what it prints, line by line. "
-        "body: say what to do: read the program, write what it will print, then run it "
-        "on the computer and compare. Do not show the code or the output in body."),
+        "body: say what to do: read the program, write what it will print, then press "
+        "Run and compare. Do not show the code or the output in body."),
     "parsons": (
         "Order the lines: the child gets the lines of a program mixed up and puts them in "
         "order. code: the correct program, 4 to 10 lines, with no input() and no blank "

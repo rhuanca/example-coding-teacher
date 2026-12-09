@@ -370,6 +370,8 @@ def create_app(
             problem=problem,
             code=code,
             words=kid_words(exercise.skill_id),
+            earlier_version=(service.earlier_version(conn, ladder, exercise.project_level)
+                             if exercise.project_level else None),
         )
 
     @app.get("/kid/exercise/{exercise_id}")
@@ -655,6 +657,6 @@ async def _read_code(form: FormData, max_bytes: int,
             return "", None, f"This code is too long to send. Ask {parent_name} for help."
         filename = None
     if not code.strip():
-        return "", None, "There is no code yet. Paste your code or choose your .py file."
+        return "", None, "There is no code yet. Write your code in the box, or choose your .py file."
     return code, filename, None
 

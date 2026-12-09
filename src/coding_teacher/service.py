@@ -404,6 +404,21 @@ def previous_version(conn: sqlite3.Connection, ladder: curriculum.Ladder, level_
     return ""
 
 
+def earlier_version(conn: sqlite3.Connection, ladder: curriculum.Ladder,
+                    level_id: str) -> tuple[str, str] | None:
+    """The finished version this level's project carries on ("My game, version 1"
+    for version 2): its name and his final code, for him to read beside the new
+    one. None when the project starts fresh or the earlier one has no code."""
+    level = ladder.level(level_id)
+    if level is None:
+        return None
+    earlier = [lv for lv in ladder.levels[:ladder.levels.index(level)] if lv.capstone]
+    if not earlier or not curriculum.continues(earlier[-1], level):
+        return None
+    code = _final_code(conn, earlier[-1].id)
+    return (curriculum.project_name(earlier[-1].capstone), code) if code else None
+
+
 @dataclass(frozen=True)
 class ProjectCard:
     """A finished project, for the parent's portfolio."""
@@ -800,7 +815,7 @@ def prediction_result(exercise: Exercise) -> answers.Comparison | None:
 
 
 def set_ran_same(conn: sqlite3.Connection, exercise_id: int, same: bool) -> None:
-    """His answer to "Run it on your computer. Did it print the same?" """
+    """His answer to "Press Run. Did it print the same?" """
     exercise = _answerable(conn, exercise_id, "predict")
     if exercise.kid_answer is None:
         raise InvalidTransition("no prediction yet")

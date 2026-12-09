@@ -658,7 +658,7 @@ class KidPagesTest(WebTestCase):
         self.assertIn("The first difference is on line 1.", page)
         self.assertIn("This exercise is finished", page)
         self.post(self.kid, f"/kid/exercise/{ex}/ran", f"/kid/exercise/{ex}", same="no")
-        self.assertIn("You ran the program on your computer", self.page(ex))
+        self.assertIn("You ran the program. Thank you.", self.page(ex))
         self.wait_for_notes(1)
         self.assertIn("printed something different", self.notes[0])
         parent = self.login("dad").get(f"/parent/exercise/{ex}").text
@@ -674,7 +674,7 @@ class KidPagesTest(WebTestCase):
         page = self.page(ex)
         self.assertIn("Put the lines in order", page)
         self.assertEqual(page.count('name="place"'), 4)
-        self.assertNotIn("Paste your code here", page)
+        self.assertNotIn('name="code"', page)
         r = self.kid.post(f"/kid/exercise/{ex}/order",
                           data={"_csrf": self.csrf(self.kid, f"/kid/exercise/{ex}"),
                                 "place": ["1", "0", "2", "3"]})

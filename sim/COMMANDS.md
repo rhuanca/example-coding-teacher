@@ -6827,3 +6827,302 @@ Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
 EOF
 git log --oneline -1; git status --short
 ```
+
+## 2026-12-09 07:44:36 — Find computer-run and copy wording
+
+```bash
+grep -rn -i "your computer\|your editor\|into your file\|copy it\|copy the\|paste your\|on the computer\|run it\b\|run the program\|version_1\|version_2\|new file" src/coding_teacher --include=*.py --include=*.html --include=*.toml | grep -v "/vendor/"
+```
+
+## 2026-12-09 07:44:38 — Read the generator prompt and related wording
+
+```bash
+sed -n 60,130p src/coding_teacher/generator.py; grep -rn -i "computer\|version_\|copy" src/coding_teacher/generator.py src/coding_teacher/service.py src/coding_teacher/reviewer.py src/coding_teacher/curriculum.toml | grep -v "^.*capstone = \"My game, version [12]" | head -30
+```
+
+## 2026-12-09 07:44:41 — Read the project milestone prompt text
+
+```bash
+grep -n -i "milestone\|his_program\|file" src/coding_teacher/generator.py | head -30; grep -n "def project_help\|PLAN_HELP\|NAMES_HELP\|NO_HELP" -A3 src/coding_teacher/service.py | head -30
+```
+
+## 2026-12-09 07:44:47 — See how the previous code of a milestone is chosen
+
+```bash
+grep -n "previous_code" -B3 -A3 src/coding_teacher/service.py | head -60
+```
+
+## 2026-12-09 07:44:49 — Read previous_version
+
+```bash
+grep -n "def previous_version" -A30 src/coding_teacher/service.py
+```
+
+## 2026-12-09 07:45:08 — Find tests and comments tied to the old wording
+
+```bash
+grep -rn "version_1\|version_2\|a copy of version\|on the computer\|your computer\|Paste your\|copy it into\|Copy it into" tests | head; sed -n 28,36p src/coding_teacher/curriculum.toml; grep -n "def continues" -A8 src/coding_teacher/curriculum.py; sed -n 798,806p src/coding_teacher/service.py
+```
+
+## 2026-12-09 07:45:24 — Read macros and the template head
+
+```bash
+grep -n "macro" src/coding_teacher/web/templates/_macros.html; sed -n 1,12p src/coding_teacher/web/templates/kid/exercise.html; grep -n "def answered" -A6 src/coding_teacher/service.py
+```
+
+## 2026-12-09 07:45:49 — Apply step 5 wording edits; run checks
+
+```bash
+python3 /tmp/claude-1001/s/603701673153/scratchpad/step5.py "$PWD/" && uv run teacher check-curriculum | tail -1 && uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"
+```
+
+## 2026-12-09 07:46:36 — Update the two wording tests
+
+```bash
+python3 - <<'EOF'
+p='tests/test_web.py'; s=open(p).read()
+reps=[('''        self.assertIn("You ran the program on your computer", self.page(ex))''',
+'''        self.assertIn("You ran the program. Thank you.", self.page(ex))'''),
+('''        self.assertNotIn("Paste your code here", page)''','''        self.assertNotIn('name="code"', page)''')]
+for a,b in reps:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest tests.test_web 2>&1 | tail -1
+```
+
+## 2026-12-09 07:47:14 — Read _final_code
+
+```bash
+grep -n "def _final_code" -A10 src/coding_teacher/service.py
+```
+
+## 2026-12-09 07:47:21 — Add earlier_version and show it on project pages
+
+```bash
+python3 - <<'EOF'
+p='src/coding_teacher/service.py'; s=open(p).read()
+a='''@dataclass(frozen=True)
+class ProjectCard:'''
+b='''def earlier_version(conn: sqlite3.Connection, ladder: curriculum.Ladder,
+                    level_id: str) -> tuple[str, str] | None:
+    """The finished version this level's project carries on ("My game, version 1"
+    for version 2): its name and his final code, for him to read beside the new
+    one. None when the project starts fresh or the earlier one has no code."""
+    level = ladder.level(level_id)
+    if level is None:
+        return None
+    earlier = [lv for lv in ladder.levels[:ladder.levels.index(level)] if lv.capstone]
+    if not earlier or not curriculum.continues(earlier[-1], level):
+        return None
+    code = _final_code(conn, earlier[-1].id)
+    return (curriculum.project_name(earlier[-1].capstone), code) if code else None
+
+
+@dataclass(frozen=True)
+class ProjectCard:'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+
+p='src/coding_teacher/web/app.py'; s=open(p).read()
+a='''            words=kid_words(exercise.skill_id),
+'''
+b='''            words=kid_words(exercise.skill_id),
+            earlier_version=(service.earlier_version(conn, ladder, exercise.project_level)
+                             if exercise.project_level else None),
+'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+
+p='src/coding_teacher/web/templates/kid/exercise.html'; s=open(p).read()
+a='''{% if exercise.answered %}
+{% elif exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}'''
+b='''{% if editing and earlier_version %}
+<details class="card">
+  <summary>{{ earlier_version[0] }}: your finished program (to read, not to change)</summary>
+  {{ numbered(earlier_version[1]) }}
+</details>
+{% endif %}
+
+''' + a
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python - <<'EOF'
+from coding_teacher import service, curriculum
+l=service.load_ladder()
+for lv in l.levels:
+    if lv.capstone: print(lv.id, repr(curriculum.project_name(lv.capstone)))
+EOF
+```
+
+## 2026-12-09 07:47:25 — Find how existing tests build finished projects
+
+```bash
+grep -n "def test.*previous_version\|previous_version(" -A12 tests/*.py | head -40; grep -n "def make\b\|def make(" -A10 tests/test_web.py | head -15
+```
+
+## 2026-12-09 07:47:27 — Read the milestone helper
+
+```bash
+grep -n "^def milestone_exercise\|^GAME_V1\|^from\|^import" -A3 tests/test_projects.py | head -30
+```
+
+## 2026-12-09 07:47:39 — Add tests for Predict Run and the earlier version
+
+```bash
+python3 - <<'EOF'
+p='tests/test_projects.py'; s=open(p).read()
+a='''    def test_the_last_version_he_sent_is_carried(self):'''
+b='''    def test_earlier_version_to_read_beside_the_new_one(self):
+        self.assertIsNone(service.earlier_version(self.conn, LADDER, "L4"), "no version 1 yet")
+        milestone_exercise(self.conn, "L2", 4, "ticket = 5")
+        self.assertIsNone(service.earlier_version(self.conn, LADDER, "L3"),
+                          "My game is a new program, not the ticket calculator")
+        milestone_exercise(self.conn, "L3", 3, GAME_V1)
+        self.assertEqual(service.earlier_version(self.conn, LADDER, "L4"),
+                         ("My game, version 1", GAME_V1))
+        self.assertIsNone(service.earlier_version(self.conn, LADDER, "nope"))
+
+    def test_the_last_version_he_sent_is_carried(self):'''
+assert s.count(a)==1; s=s.replace(a,b)
+s=s.rstrip("\n")+'''
+
+
+class EarlierVersionPageTest(WebTestCase):
+    def test_version_2_shows_version_1_to_read(self):
+        milestone_exercise(self.conn, "L3", 3, GAME_V1)
+        ex = milestone_exercise(self.conn, "L4", 1)
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn("My game, version 1: your finished program (to read, not to change)", page)
+        self.assertIn("guess = int(input())", page)
+        self.assertIn("Add the new part there.", page)
+        self.assertNotIn("Copy it into your file", page)
+
+    def test_a_fresh_project_shows_no_earlier_version(self):
+        milestone_exercise(self.conn, "L2", 4, "ticket = 5")
+        ex = milestone_exercise(self.conn, "L3", 1)
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertNotIn("your finished program", page)
+'''
+open(p,'w').write(s)
+
+p='tests/test_ide.py'; s=open(p).read()
+a='''
+
+class CompletionTest(WebTestCase):'''
+b='''
+
+class PredictRunTest(WebTestCase):
+    def test_run_comes_after_he_answers_on_a_read_only_program(self):
+        kid = self.login("kid")
+        ex = service.create_exercise(self.conn, "P", "Read it.", skill_id="elif", kind="predict",
+                                     code="print(1)\\nprint(2)", answer="1\\n2")
+        page = kid.get(f"/kid/exercise/{ex}").text
+        self.assertNotIn("ide.js", page, "no Run before he writes his answer")
+        self.assertNotIn("print(1)", page[page.index('id="result"'):], "the program is above")
+        token = self.csrf(kid, f"/kid/exercise/{ex}")
+        kid.post(f"/kid/exercise/{ex}/predict", data={"_csrf": token, "prediction": "1\\n2"})
+        page = kid.get(f"/kid/exercise/{ex}").text
+        self.assertIn("Now run the program", page)
+        self.assertIn('<textarea id="code" rows="2" readonly spellcheck="false">print(1)\\nprint(2)'
+                      "</textarea>", page)
+        self.assertNotIn('name="code"', page, "nothing to send")
+        self.assertIn("/static/ide.js", page)
+        self.assertNotIn("taught-words", page, "no words to complete in a program he only reads")
+        self.assertIn("Press Run. Did it print the same", page)
+        self.assertNotIn("your computer", page)
+
+
+class CompletionTest(WebTestCase):'''
+assert s.count(a)==1; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest tests.test_ide tests.test_projects 2>&1 | tail -15
+```
+
+## 2026-12-09 07:47:54 — Move the box-sentence check to its own test; run the suite
+
+```bash
+python3 - <<'EOF'
+p='tests/test_projects.py'; s=open(p).read()
+a='''        self.assertIn("Add the new part there.", page)
+        self.assertNotIn("Copy it into your file", page)
+'''
+b='''
+    def test_his_program_so_far_is_in_the_box(self):
+        ex = service.create_exercise(self.conn, "m2", "Build it.", project_level="L4",
+                                     milestone=2, code="def pick_secret():\\n    return 7")
+        page = self.login("kid").get(f"/kid/exercise/{ex}").text
+        self.assertIn("It is also in the box below. Add the new part there.", page)
+        self.assertNotIn("Copy it into your file", page)
+'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+uv run python -W error::ResourceWarning -m unittest discover -s tests -t . 2>&1 | grep -E "^(FAIL|ERROR):|^Ran|^OK|FAILED"
+```
+
+## 2026-12-09 07:48:45 — Check Run on Predict in Chrome; rerun the Run check
+
+```bash
+python3 - <<'EOF'
+p='sim/ide/editor_check.py'; s=open(p).read()
+a='''        browser.close()'''
+b='''
+        # Predict: after his answer, Run on the program he cannot change.
+        pr = service.create_exercise(case.conn, "Predict", "Read it.", skill_id="for_range",
+                                     kind="predict", code="for i in range(3):\\n    print(i)",
+                                     answer="0\\n1\\n2")
+        page.goto(f"{BASE}/kid/exercise/{pr}")
+        page.fill("#prediction", "0\\n1\\n2")
+        page.click("button.primary")
+        page.wait_for_function("() => document.querySelector('.ide-status')"
+                               ".textContent.includes('Python is ready')", timeout=60000)
+        page.click(".CodeMirror-line >> nth=0")
+        page.keyboard.type("XX")
+        results.append("Predict program unchanged after typing: "
+                       + str(code(page) == "for i in range(3):\\n    print(i)"))
+        page.click("button.run")
+        page.wait_for_function("() => document.querySelector('.ide-status')"
+                               ".textContent.includes('finished')", timeout=30000)
+        results.append("Predict Run prints: " + repr(page.inner_text("pre.console")))
+        page.screenshot(path=str(SHOTS / "predict-run.png"), full_page=True)
+        page.click("button[value=yes]")
+        results.append("after yes: " + str("You ran the program. Thank you." in page.content()))
+        browser.close()'''
+assert s.count(a)==1; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+timeout 300 uv run -q --with playwright python sim/ide/editor_check.py 2>&1 | tail -7; timeout 300 uv run -q --with playwright python sim/ide/spike.py 2>&1 | tail -3
+```
+
+## 2026-12-09 07:49:05 — Run ruff and compare with before the change
+
+```bash
+uvx ruff check --output-format=concise src/coding_teacher/web/app.py src/coding_teacher/generator.py tests/test_ide.py tests/test_projects.py tests/test_web.py sim/ide/*.py 2>&1 | tail -3; git stash -q && uvx ruff check --output-format=concise tests/test_web.py tests/test_projects.py 2>&1 | tail -1; git stash pop -q; git status --short
+```
+
+## 2026-12-09 07:49:08 — List the ruff warnings
+
+```bash
+uvx ruff check --output-format=concise src/coding_teacher/web/app.py src/coding_teacher/generator.py tests/test_ide.py tests/test_projects.py tests/test_web.py sim/ide/*.py 2>&1 | head -7
+```
+
+## 2026-12-09 07:51:24 — Commit IDE step 5
+
+```bash
+git add -A sim/COMMANDS.md sim/ide src/coding_teacher tests && git commit -q -F - <<'EOF'
+IDE step 5: "Press Run" wording, Run on Predict, earlier version to read
+
+- Predict: after his answer, a read-only editor with Run; the yes/no
+  question stays ("Press Run. Did it print the same ...?").
+- Projects: "Add the new part there" instead of copying into a file; a new
+  version of his game shows the earlier finished version to read
+  (service.earlier_version). curriculum.toml no longer asks for version_N.py.
+- Label "Your code"; no "on your computer" left on the kid's pages; the
+  generator's Predict rule says "press Run".
+- The run console is a macro (used by Make and Predict).
+- test_web: two assertions follow the new wording (test_predict,
+  test_order_the_lines). 5 new tests (516 total).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BVS9AzDog8Mies2LfUuqJF
+EOF
+git log --oneline -1; git status --short
+```

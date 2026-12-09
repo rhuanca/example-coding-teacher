@@ -2,12 +2,14 @@
 {% block title %}{{ exercise.title }}{% endblock %}
 {% block heading %}{{ exercise.title }}{% endblock %}
 {% set editing = not exercise.answered and exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+{# Predict: after he answers, he runs the program here (read only). #}
+{% set run_predict = exercise.kind == "predict" and exercise.kid_answer and exercise.code %}
 {% block head %}
-  {% if editing %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/lib/codemirror.css">{% endif %}
+  {% if editing or run_predict %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/lib/codemirror.css">{% endif %}
   {% if editing and words is not none %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.css">{% endif %}
 {% endblock %}
 
-{% from "_macros.html" import numbered, aid, trace_table %}
+{% from "_macros.html" import numbered, aid, trace_table, run_console %}
 
 {% macro changes_list(f) -%}
   {% if f.praise %}<p class="praise">{{ f.praise }}</p>{% endif %}
@@ -78,7 +80,7 @@
   </div>
   {% if exercise.code and exercise.kind != "parsons" %}
   <h3>{% if project %}Your program so far{% else %}The program{% endif %}</h3>
-  {% if project %}<p class="small">It is also in the box below. Copy it into your file and add the new part.</p>{% endif %}
+  {% if project %}<p class="small">It is also in the box below. Add the new part there.</p>{% endif %}
   {{ numbered(exercise.code) }}
   {% endif %}
   {% if exercise.kind == "fix" and exercise.trace %}
@@ -124,16 +126,19 @@
     <pre class="code">{{ exercise.kid_answer.prediction }}</pre>
   {% endif %}
   {% if exercise.kid_answer %}
+    <h3>{% if exercise.kid_answer.ran_same is none %}Now run the program{% else %}Run the program again{% endif %}</h3>
+    <label for="code">The program (you can read it here, not change it)</label>
+    <textarea id="code" rows="{{ exercise.code.splitlines()|length }}" readonly spellcheck="false">{{ exercise.code }}</textarea>
+{{ run_console() }}
     {% if exercise.kid_answer.ran_same is none %}
-    <h3>Now run the program on your computer</h3>
     <form method="post" action="/kid/exercise/{{ exercise.id }}/ran">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <p>Did your computer print the same as {% if comparison and comparison.python %}"What Python prints"{% else %}your answer{% endif %}?</p>
+      <p>Press Run. Did it print the same as {% if comparison and comparison.python %}"What Python prints"{% else %}your answer{% endif %}?</p>
       <button type="submit" name="same" value="yes">Yes, the same</button>
       <button type="submit" name="same" value="no">No, something else</button>
     </form>
     {% else %}
-    <p class="small">You ran the program on your computer. Thank you.</p>
+    <p class="small">You ran the program. Thank you.</p>
     {% endif %}
   {% endif %}
 </section>
@@ -170,7 +175,7 @@
       <h2>All lines are in the right place</h2>
     {% else %}
       <h2>The program in the right order</h2>
-      <p>Read it line by line. Then type it on your computer and run it.</p>
+      <p>Read it line by line.</p>
     {% endif %}
     {{ numbered(puzzle.lines|join("\n")) }}
   {% endif %}
@@ -182,6 +187,13 @@
   <h2>Message from {{ parent_name }}</h2>
   {{ changes_list(latest) }}
 </section>
+{% endif %}
+
+{% if editing and earlier_version %}
+<details class="card">
+  <summary>{{ earlier_version[0] }}: your finished program (to read, not to change)</summary>
+  {{ numbered(earlier_version[1]) }}
+</details>
 {% endif %}
 
 {% if exercise.answered %}
@@ -204,25 +216,12 @@
   {% endif %}
   <form method="post" action="/kid/exercise/{{ exercise.id }}/submit" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <label for="code">Paste your code here</label>
+    <label for="code">Your code</label>
     <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
     {# Round 1 starts from the given program; later rounds from the code he sent. #}
     <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
               data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>
-    {# Run his program here, in his browser (ide.js). Hidden until Python can start. #}
-    <section class="ide" aria-label="Run your program" hidden>
-      <p class="ide-buttons">
-        <button type="button" class="run">Run</button>
-        <button type="button" class="stop">Stop</button>
-      </p>
-      <p class="ide-status" aria-live="polite"></p>
-      <pre class="console" role="log" aria-label="What your program prints"></pre>
-      <div class="console-input" hidden>
-        <label for="console-answer">Your answer</label>
-        <input id="console-answer" autocomplete="off" spellcheck="false" autocapitalize="none">
-        <button type="button">Send answer</button>
-      </div>
-    </section>
+{{ run_console() }}
     <label for="file">Or choose your .py file</label>
     <p class="small" id="file-hint">If you choose a file, {{ parent_name }} gets the file. The box is not sent.</p>
     <input id="file" name="file" type="file" accept=".py,text/x-python" aria-describedby="file-hint">
@@ -230,16 +229,6 @@
     <button type="submit" class="primary" data-sending="Sending…">{% if final %}Send my final code{% else %}Send my code{% endif %}</button>
   </form>
 </section>
-<script src="/static/vendor/codemirror-5.65.20/lib/codemirror.js"></script>
-<script src="/static/vendor/codemirror-5.65.20/mode/python/python.js"></script>
-<script src="/static/vendor/codemirror-5.65.20/addon/edit/matchbrackets.js"></script>
-{% if words is not none %}
-<script type="application/json" id="taught-words">{{ words|tojson }}</script>
-<script src="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.js"></script>
-{% endif %}
-<script src="/static/editor.js"></script>
-<script src="/static/vendor/sync-message-0.0.12/index.js"></script>
-<script src="/static/ide.js"></script>
 {% elif exercise.status != Status.DONE %}
   <p class="card status">{{ waiting_text }}</p>
   {% if last_code %}
@@ -264,4 +253,17 @@
 {% endif %}
 
 <p><a class="button" href="/kid">Back to Today</a></p>
+
+{% if editing or run_predict %}
+<script src="/static/vendor/codemirror-5.65.20/lib/codemirror.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/mode/python/python.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/addon/edit/matchbrackets.js"></script>
+{% if editing and words is not none %}
+<script type="application/json" id="taught-words">{{ words|tojson }}</script>
+<script src="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.js"></script>
+{% endif %}
+<script src="/static/editor.js"></script>
+<script src="/static/vendor/sync-message-0.0.12/index.js"></script>
+<script src="/static/ide.js"></script>
+{% endif %}
 {% endblock %}

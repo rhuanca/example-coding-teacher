@@ -8,6 +8,7 @@
 // - Ctrl+Space (only then) offers words: the words he has been taught (from the
 //   page, #taught-words, each with its "I can" line) and the names in his program.
 //   No #taught-words on the page: the parent switched it off, Ctrl+Space does nothing.
+// - A textarea marked readonly (Predict) gets a read-only editor: Run only.
 // - What he types is kept in this browser (localStorage) until he sends it, so a
 //   reload or a closed tab does not lose it. The key holds the exercise and round.
 (function () {
@@ -86,15 +87,17 @@
     autocorrect: false,
     autocapitalize: false,
     viewportMargin: Infinity,
+    readOnly: box.readOnly,
     screenReaderLabel: label ? label.textContent : "Your code",
     extraKeys: {
       Esc: () => { escaped = true; },
       Tab: (cm) => {
-        if (escaped) return leave(cm, 1);
+        if (escaped || cm.getOption("readOnly")) return leave(cm, 1);
         if (cm.somethingSelected()) cm.indentSelection("add");
         else cm.execCommand("insertSoftTab");
       },
-      "Shift-Tab": (cm) => (escaped ? leave(cm, -1) : cm.indentSelection("subtract")),
+      "Shift-Tab": (cm) => (escaped || cm.getOption("readOnly")
+        ? leave(cm, -1) : cm.indentSelection("subtract")),
       "Ctrl-Space": (cm) => {
         if (taught) cm.showHint({ hint: words, completeSingle: false });
       },
