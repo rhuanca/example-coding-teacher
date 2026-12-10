@@ -35,6 +35,11 @@ class CompareTest(unittest.TestCase):
     def test_one_line_is_longer(self):
         self.assertEqual(compare("hello", "hello world").column, 5)
 
+    def test_how_many_of_his_lines_are_the_same(self):
+        self.assertEqual(compare("1\nx\n3\n4", "1\n2\n3").lines_same, 2)
+        self.assertEqual(compare("1\n2", "1\n2").lines_same, 2)
+        self.assertEqual(compare("2\n1", "1\n2").lines_same, 0, "the same text in another place")
+
     def test_never_says_wrong(self):
         for prediction in ("", "1", "1\n2\n3\n4"):
             hint = compare(prediction, "1\n2").hint.lower()

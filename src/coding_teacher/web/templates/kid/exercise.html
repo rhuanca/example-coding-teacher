@@ -12,6 +12,17 @@
 
 {% from "_macros.html" import numbered, aid, trace_table, run_console, icon, kind_icon %}
 
+{# Predict and Order the lines are a worksheet (kid/worksheet.html): its title is on the
+   sheet, under a link back to Today. #}
+{% block page_top %}
+{% if exercise.answered %}
+<p class="back"><a href="/kid">{{ icon("back") }}Back to Today</a></p>
+{{ self.notice() }}
+{% else %}
+{{ super() }}
+{% endif %}
+{% endblock %}
+
 {% macro changes_list(f) -%}
   {% if f.praise %}<p class="praise">{{ f.praise }}</p>{% endif %}
   {% for change in f.changes %}
@@ -30,9 +41,10 @@
   {%- else %}<p class="task-para">{{ item.text }}</p>{% endif %}
 {%- endmacro %}
 
-{% macro letter(i) %}{{ "ABCDEFGHIJKL"[i] }}{% endmacro %}
-
 {% block content %}
+{% if exercise.answered %}
+{% include "kid/worksheet.html" %}
+{% else %}
 {# Two columns on a wide screen, like a worksheet on the desk and his answer beside it.
    The sheet: where on the path, status (when finished), task, messages.
    The answer: what he does now. On a narrow screen the answer comes under the sheet. #}
@@ -105,7 +117,7 @@
   {%- endfor %}
   </div>
   {% endif %}
-  {% if exercise.code and exercise.kind != "parsons" %}
+  {% if exercise.code %}
   {% if editing and exercise.status == Status.ASSIGNED and not project %}
   {# The same program is in his editor: one copy to change, not two to compare. #}
   <p>The program is in the box "Your code". Change it there.</p>
@@ -159,100 +171,6 @@
 </div>
 
 <div class="answer">
-{% if exercise.kind == "predict" %}
-<section class="card" id="result">
-  {% if exercise.status == Status.ASSIGNED %}
-    <h2>What will it print?</h2>
-    <form method="post" action="/kid/exercise/{{ exercise.id }}/predict">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <label for="prediction">Write each line the program prints, in order</label>
-      <div class="screen">
-        <p class="screen-bar" aria-hidden="true">{{ icon("play") }}Screen</p>
-        <textarea id="prediction" name="prediction" rows="6" spellcheck="false" autocapitalize="none"></textarea>
-      </div>
-      <button type="submit" class="primary" data-sending="Sending…">Show me what Python prints</button>
-    </form>
-  {% elif comparison and comparison.python %}
-    <h2>Your answer and what Python prints</h2>
-    <table class="compare">
-      <thead><tr><th scope="col">Line</th><th scope="col">Your answer</th><th scope="col" class="on-screen">{{ icon("play") }}What Python prints</th></tr></thead>
-      <tbody>
-      {% for n, yours, python, first in comparison.rows() %}
-        <tr{% if first %} class="first-difference"{% endif %}>
-          <td>{{ n }}</td>
-          {% if first %}
-          <td><code>{{ yours[:comparison.column] }}<span class="diff">{{ yours[comparison.column:] or " " }}</span></code></td>
-          <td class="on-screen"><code>{{ python[:comparison.column] }}<span class="diff">{{ python[comparison.column:] or " " }}</span></code></td>
-          {% else %}
-          <td><code>{{ yours }}</code></td><td class="on-screen"><code>{{ python }}</code></td>
-          {% endif %}
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    <p>{{ comparison.hint }}{% if not comparison.same %} The underline shows where it starts to be different.{% endif %}</p>
-    {% if exercise.trace %}{{ trace_table(exercise.trace, "How the values change when the program runs") }}{% endif %}
-  {% elif exercise.kid_answer %}
-    <h2>Your answer</h2>
-    <pre class="code">{{ exercise.kid_answer.prediction }}</pre>
-  {% endif %}
-  {% if exercise.kid_answer %}
-    <h3>{% if exercise.kid_answer.ran_same is none %}Now run the program{% else %}Run the program again{% endif %}</h3>
-    <label for="code">The program (you can read it here, not change it)</label>
-    <textarea id="code" rows="{{ exercise.code.splitlines()|length }}" readonly spellcheck="false">{{ exercise.code }}</textarea>
-{{ run_console() }}
-    {% if exercise.kid_answer.ran_same is none %}
-    <form method="post" action="/kid/exercise/{{ exercise.id }}/ran">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <p>Press Run. Did it print the same as {% if comparison and comparison.python %}"What Python prints"{% else %}your answer{% endif %}?</p>
-      <button type="submit" name="same" value="yes">Yes, the same</button>
-      <button type="submit" name="same" value="no">No, something else</button>
-    </form>
-    {% else %}
-    <p class="small">You ran the program. Thank you.</p>
-    {% endif %}
-  {% endif %}
-</section>
-{% endif %}
-
-{% if exercise.kind == "parsons" and puzzle %}
-<section class="card" id="result">
-  {% if exercise.status == Status.ASSIGNED %}
-    <h2>Put the lines in order</h2>
-    <p>These are the lines of the program, mixed up. The spaces at the start of a line stay with the line.</p>
-    <pre class="code">{% for i in puzzle.mixed %}<span class="ln">{{ letter(loop.index0) }}</span> {{ puzzle.lines[i] }}
-{% endfor %}</pre>
-    {% if puzzle.last %}
-      <p>{{ puzzle.in_place }} of {{ puzzle.lines|length }} lines are in the right place. Check again.
-        You have {{ puzzle.tries_left }} {% if puzzle.tries_left == 1 %}try{% else %}tries{% endif %} left.</p>
-      <h3>Your order</h3>
-      <pre class="code">{% for i in puzzle.last %}<span class="ln">{{ "%2d"|format(loop.index) }}</span> {{ puzzle.lines[i] }}
-{% endfor %}</pre>
-    {% endif %}
-    <form method="post" action="/kid/exercise/{{ exercise.id }}/order">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      {% for position in range(puzzle.lines|length) %}
-        <label for="place-{{ position }}">Line {{ position + 1 }}</label>
-        <select id="place-{{ position }}" name="place">
-          {% for i in puzzle.mixed %}
-          <option value="{{ i }}" {% if puzzle.last and puzzle.last[position] == i %}selected{% elif not puzzle.last and loop.index0 == position %}selected{% endif %}>{{ letter(loop.index0) }}: {{ puzzle.lines[i].strip() }}</option>
-          {% endfor %}
-        </select>
-      {% endfor %}
-      <button type="submit" class="primary" data-sending="Checking…">Check my order</button>
-    </form>
-  {% else %}
-    {% if puzzle.solved %}
-      <h2>All lines are in the right place</h2>
-    {% else %}
-      <h2>The program in the right order</h2>
-      <p>Read it line by line.</p>
-    {% endif %}
-    {{ numbered(puzzle.lines|join("\n")) }}
-  {% endif %}
-</section>
-{% endif %}
-
 {% if editing and earlier_version %}
 <details class="card">
   <summary>{{ earlier_version[0] }}: your finished program (to read, not to change)</summary>
@@ -260,8 +178,7 @@
 </details>
 {% endif %}
 
-{% if exercise.answered %}
-{% elif exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+{% if exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
 <section class="card">
   {% if exercise.status == Status.ASSIGNED %}
     <h2>Your code</h2>
@@ -312,6 +229,7 @@
 </div>
 
 <p><a class="button" href="/kid">Back to Today</a></p>
+{% endif %}
 
 {% if editing or run_predict %}
 <script src="/static/vendor/codemirror-5.65.20/lib/codemirror.js"></script>

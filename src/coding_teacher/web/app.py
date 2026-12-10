@@ -368,6 +368,7 @@ def create_app(
             project_name=curriculum.project_name(project.capstone) if project else "",
             milestones=curriculum.milestones(project.capstone) if project else [],
             level=ladder.level(skill.level_id) if skill else None,
+            level_number={lv.id: n for n, lv in enumerate(ladder.levels, 1)},
             steps_done=states[skill.id].steps_done if skill else frozenset(),
             comparison=service.prediction_result(exercise) if exercise.kind == "predict" else None,
             puzzle=service.puzzle(exercise) if exercise.kind == "parsons" else None,
@@ -384,9 +385,10 @@ def create_app(
                              if exercise.project_level else None),
             today=service.local_today(),  # the date on the worksheet
             task=visuals.task_parts(exercise.body_md),
-            # Not on Order the lines (it would give the order away) or Make (no program).
+            # Not on Order the lines (it would give the order away), Make (no program) or
+            # Predict (its worksheet shows the program and, after he answers, the values).
             boxes=(visuals.variable_boxes(exercise.code)
-                   if exercise.kind in ("predict", "fix", "modify") else []),
+                   if exercise.kind in ("fix", "modify") else []),
         )
 
     @app.get("/kid/exercise/{exercise_id}")

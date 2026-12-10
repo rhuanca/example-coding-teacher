@@ -1,0 +1,243 @@
+{# Predict and Order the lines: answered on the page, as a printed worksheet. A ruled head
+   (what, where on the path, the steps of the skill), numbered parts, and a margin for notes
+   beside each part (under it on a narrow screen). Included by kid/exercise.html. #}
+{% from "_macros.html" import numbered, trace_table, run_console, icon, kind_icon %}
+
+{% macro letter(i) %}{{ "ABCDEFGHIJKL"[i] }}{% endmacro %}
+
+{% macro note(label) -%}
+<aside class="ws-margin">
+  <p class="ws-label">{{ label }}</p>
+  {{ caller() }}
+</aside>
+{%- endmacro %}
+
+{% macro part_title(id, n, text) -%}
+<h2 id="{{ id }}"><span class="ws-number">{{ n }}.</span>{{ text }}</h2>
+{%- endmacro %}
+
+{# A line of the task under the header: code or output in the code font, else a paragraph. #}
+{% macro item(i) -%}
+{% if i.kind == "code" %}<pre class="code">{{ i.text }}</pre>{% else %}<p>{{ i.text }}</p>{% endif %}
+{%- endmacro %}
+
+{% set predict = exercise.kind == "predict" %}
+{# Python's output is shown next to his answer once he has answered (and the exercise has one). #}
+{% set shown = comparison and comparison.python %}
+{% set has_trace = shown and exercise.trace %}
+<article class="ws-sheet">
+
+<div class="ws-head">
+  <div class="ws-cell">
+    <p class="ws-label">Worksheet</p>
+    <h1>{{ kind_labels[exercise.kind] }}: {{ exercise.title }}</h1>
+  </div>
+  {% if skill %}
+  <div class="ws-cell">
+    <p class="ws-label">Level</p>
+    <p class="ws-value">{{ level_number[level.id] }} · {{ level.title }}</p>
+    <p class="ws-label">Skill</p>
+    <p class="ws-value">{{ skill.title }}</p>
+  </div>
+  <div class="ws-cell">
+    {% if exercise.is_review %}
+    <p class="ws-label">A short review</p>
+    <p>You know this skill. Today you look at it again.</p>
+    {% else %}
+    <p class="ws-label">Steps of this skill</p>
+    <ol class="step-boxes" aria-label="Steps for this skill">
+      {% for kind in skill.steps %}
+      <li class="{% if kind == exercise.kind %}now{% elif kind in steps_done %}done{% endif %}">
+        {{ kind_icon(kind) }}{{ kind_labels[kind] }}{% if kind == exercise.kind %} (now){% elif kind in steps_done %} (done){% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </div>
+  <p class="ws-practise"><strong>Today you practise:</strong> {{ skill.can_do }}</p>
+  {% endif %}
+</div>
+
+{# What to do: the task, short and plain. Its Help lines are in the margin of part 1. #}
+<div class="ws-task">
+  {% if task %}
+  {% for i in task.intro if i.kind != "help" %}{{ item(i) }}{% endfor %}
+  <ol>
+    {% for s in task.steps %}
+    <li value="{{ s.number }}">{{ s.text }}
+      {% for i in s.items if i.kind != "help" %}{{ item(i) }}{% endfor %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% for i in task.after if i.kind != "help" %}{{ item(i) }}{% endfor %}
+  {% else %}
+  {%- for line in exercise.body_md.splitlines() if line.strip() %}
+    {%- if line.startswith("    ") %}<pre class="code">{{ line[4:] }}</pre>
+    {%- else %}<p>{{ line }}</p>{% endif %}
+  {%- endfor %}
+  {% endif %}
+</div>
+
+{# Part 1's margin: the task's Help lines and the skill's words. #}
+{% macro help_note() -%}
+  {% if (task and task.help_lines) or skill %}
+  {% call note("Help") %}
+    {% for text in (task.help_lines if task else []) %}<p>{{ text }}</p>{% endfor %}
+    {% if skill %}
+    <details>
+      <summary>Words and an example</summary>
+      <p>Words: {% for word in skill.keywords %}<code>{{ word }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+      {% if skill.example %}{{ numbered(skill.example) }}{% endif %}
+    </details>
+    <p><a href="/kid/words">Words I know</a></p>
+    {% endif %}
+  {% endcall %}
+  {% endif %}
+{%- endmacro %}
+
+{% if predict %}
+<div class="ws-row">
+  <section class="ws-part" aria-labelledby="part-1">
+    {{ part_title("part-1", 1, "The program") }}
+    {{ numbered(exercise.code) }}
+  </section>
+  {{ help_note() }}
+</div>
+
+<div class="ws-row">
+  <section class="ws-part" id="result" aria-labelledby="part-2">
+  {% if exercise.status == Status.ASSIGNED %}
+    {{ part_title("part-2", 2, "Your answer") }}
+    <form method="post" action="/kid/exercise/{{ exercise.id }}/predict">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <label for="prediction">What will it print? Write each line the program prints, in order</label>
+      <div class="screen">
+        <p class="screen-bar" aria-hidden="true">{{ icon("play") }}Screen</p>
+        <textarea id="prediction" name="prediction" rows="6" spellcheck="false" autocapitalize="none"></textarea>
+      </div>
+      <p class="ws-actions"><button type="submit" class="primary" data-sending="Sending…">Show me what Python prints</button></p>
+    </form>
+  {% elif shown %}
+    {{ part_title("part-2", 2, "Your answer and what Python printed") }}
+    <table class="compare">
+      <caption><span class="visually-hidden">Your answer and what Python prints. </span>Read across, one line at a time.</caption>
+      <thead><tr><th scope="col">Line</th><th scope="col">You wrote</th><th scope="col">Python printed</th><th scope="col">Same?</th></tr></thead>
+      <tbody>
+      {% for n, yours, python, first in comparison.rows() %}
+        <tr{% if first %} class="first-difference"{% endif %}>
+          <td>{{ n }}</td>
+          {% if first %}
+          <td><code>{{ yours[:comparison.column] }}<span class="diff">{{ yours[comparison.column:] or " " }}</span></code></td>
+          <td><code>{{ python[:comparison.column] }}<span class="diff">{{ python[comparison.column:] or " " }}</span></code></td>
+          {% else %}
+          <td><code>{{ yours }}</code></td><td><code>{{ python }}</code></td>
+          {% endif %}
+          <td class="same-cell">{% if yours == python %}{{ icon("same") }}Same{% else %}{{ icon("different") }}Different{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% elif exercise.kid_answer %}
+    {{ part_title("part-2", 2, "Your answer") }}
+    <pre class="code">{{ exercise.kid_answer.prediction }}</pre>
+  {% endif %}
+  </section>
+  {% if shown %}
+  {% call note("Note") %}
+    {% if comparison.same %}
+    <p>{{ comparison.hint }}</p>
+    {% else %}
+    {% if comparison.yours|length > 1 %}<p>{{ comparison.lines_same }} of your {{ comparison.yours|length }} lines are the same as Python.</p>{% endif %}
+    <p>{{ comparison.hint }} Line {{ comparison.line }} is marked in yellow. The underline shows where it starts to be different.</p>
+    {% if has_trace %}<p>Part 3 shows how the values change.</p>{% endif %}
+    {% endif %}
+  {% endcall %}
+  {% endif %}
+</div>
+
+{% if has_trace %}
+<div class="ws-row">
+  <section class="ws-part" aria-labelledby="part-3">
+    {{ part_title("part-3", 3, "How the values change") }}
+    {{ trace_table(exercise.trace, "How the values change when the program runs") }}
+  </section>
+</div>
+{% endif %}
+
+{% if exercise.kid_answer %}
+<div class="ws-row">
+  <section class="ws-part" aria-labelledby="part-run">
+    {{ part_title("part-run", 4 if has_trace else 3,
+                  "Now run the program" if exercise.kid_answer.ran_same is none else "Run the program again") }}
+    <label for="code">The program (you can read it here, not change it)</label>
+    <textarea id="code" rows="{{ exercise.code.splitlines()|length }}" readonly spellcheck="false">{{ exercise.code }}</textarea>
+{{ run_console() }}
+    {% if exercise.kid_answer.ran_same is none %}
+    <form method="post" action="/kid/exercise/{{ exercise.id }}/ran">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <p>Press Run. Did it print the same as {% if shown %}"Python printed"{% else %}your answer{% endif %}?</p>
+      <button type="submit" name="same" value="yes">Yes, the same</button>
+      <button type="submit" name="same" value="no">No, something else</button>
+    </form>
+    {% else %}
+    <p class="small">You ran the program. Thank you.</p>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endif %}
+
+{% if exercise.kind == "parsons" and puzzle %}
+<div class="ws-row">
+  <section class="ws-part" id="result" aria-labelledby="part-1">
+  {% if exercise.status == Status.ASSIGNED %}
+    {{ part_title("part-1", 1, "Put the lines in order") }}
+    <p>These are the lines of the program, mixed up. The spaces at the start of a line stay with the line.</p>
+    <pre class="code">{% for i in puzzle.mixed %}<span class="ln">{{ letter(loop.index0) }}</span> {{ puzzle.lines[i] }}
+{% endfor %}</pre>
+    {% if puzzle.last %}
+      <h3>Your order</h3>
+      <pre class="code">{% for i in puzzle.last %}<span class="ln">{{ "%2d"|format(loop.index) }}</span> {{ puzzle.lines[i] }}
+{% endfor %}</pre>
+    {% endif %}
+    <form method="post" action="/kid/exercise/{{ exercise.id }}/order">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {% for position in range(puzzle.lines|length) %}
+        <label for="place-{{ position }}">Line {{ position + 1 }}</label>
+        <select id="place-{{ position }}" name="place">
+          {% for i in puzzle.mixed %}
+          <option value="{{ i }}" {% if puzzle.last and puzzle.last[position] == i %}selected{% elif not puzzle.last and loop.index0 == position %}selected{% endif %}>{{ letter(loop.index0) }}: {{ puzzle.lines[i].strip() }}</option>
+          {% endfor %}
+        </select>
+      {% endfor %}
+      <p class="ws-actions"><button type="submit" class="primary" data-sending="Checking…">Check my order</button></p>
+    </form>
+  {% else %}
+    {% if puzzle.solved %}
+      {{ part_title("part-1", 1, "All lines are in the right place") }}
+    {% else %}
+      {{ part_title("part-1", 1, "The program in the right order") }}
+      <p>Read it line by line.</p>
+    {% endif %}
+    {{ numbered(puzzle.lines|join("\n")) }}
+  {% endif %}
+  </section>
+  <div class="ws-notes">
+  {{ help_note() }}
+  {% if exercise.status == Status.ASSIGNED and puzzle.last %}
+  {% call note("Note") %}
+    <p>{{ puzzle.in_place }} of {{ puzzle.lines|length }} lines are in the right place. Check again.
+      You have {{ puzzle.tries_left }} {% if puzzle.tries_left == 1 %}try{% else %}tries{% endif %} left.</p>
+  {% endcall %}
+  {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if exercise.status == Status.DONE %}
+<div class="ws-end">
+  <p><strong>This exercise is finished.</strong> You do not need to send anything to {{ parent_name }}.</p>
+  <a class="button primary" href="/kid">Back to Today</a>
+</div>
+{% endif %}
+</article>

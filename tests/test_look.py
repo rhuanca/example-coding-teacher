@@ -1,5 +1,6 @@
 """The kid's pages: icons (static/icons.svg) beside the words they stand for."""
 
+import json
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -91,14 +92,6 @@ class WorksheetTest(WebTestCase):
         self.assertIn('<textarea id="code" name="code"', answer)
         self.assertIn("Send my code", answer)
 
-    def test_predict_answers_beside_the_program(self):
-        kid = self.login("kid")
-        ex = service.create_exercise(self.conn, "P", "Read it.", skill_id="elif", kind="predict",
-                                     code="print(1)", answer="1")
-        sheet, answer = columns(kid.get(f"/kid/exercise/{ex}").text)
-        self.assertIn("print(1)", sheet)
-        self.assertIn("What will it print?", answer)
-
     def test_one_program_to_change_not_two_side_by_side(self):
         kid = self.login("kid")
         ex = service.create_exercise(self.conn, "T", "Fix it.", skill_id="elif", kind="fix",
@@ -147,7 +140,7 @@ class WorksheetTest(WebTestCase):
     def test_variables_as_boxes_beside_the_program(self):
         kid = self.login("kid")
         code = 'cars = 6\nname = "Oslo"\nprint(f"{name} {cars}")'
-        for kind in ("predict", "fix", "modify"):
+        for kind in ("fix", "modify"):
             with self.subTest(kind=kind):
                 ex = service.create_exercise(self.conn, "T", "Do it.", skill_id="elif", kind=kind,
                                              code=code, answer="Oslo 6")
@@ -179,25 +172,156 @@ class WorksheetTest(WebTestCase):
         self.assertLess(screen.index('<pre class="console"'), screen.index('class="console-input"'),
                         "his input() answers are on the screen too")
 
-    def test_predict_is_written_on_a_screen_and_python_answers_on_one(self):
-        kid = self.login("kid")
-        ex = service.create_exercise(self.conn, "P", "Read it.", skill_id="elif", kind="predict",
-                                     code="print(1)\nprint(2)", answer="1\n2")
-        _, answer = columns(kid.get(f"/kid/exercise/{ex}").text)
-        screen = answer[answer.index('<div class="screen">'):]
-        self.assertLess(screen.index("Screen</p>"), screen.index('<textarea id="prediction"'))
-        token = self.csrf(kid, f"/kid/exercise/{ex}")
-        kid.post(f"/kid/exercise/{ex}/predict", data={"_csrf": token, "prediction": "1\n3"})
-        _, answer = columns(kid.get(f"/kid/exercise/{ex}").text)
-        table = answer[answer.index('<table class="compare">'):answer.index("</table>")]
-        self.assertEqual(table.count('class="on-screen"'), 3, "the heading and both rows")
-        self.assertIn("What Python prints", table)
-
     def test_every_step_picture_is_drawn(self):
         self.assertLessEqual(set(visuals.VERB_ICONS.values()), sprite_ids())
 
     def test_other_pages_keep_the_narrow_column(self):
         self.assertIn('<main class="">', self.login("kid").get("/kid/path").text)
+
+
+def part(page: str, start: str, end: str) -> str:
+    return page[page.index(start):page.index(end, page.index(start))]
+
+
+def parts(page: str) -> list[str]:
+    """The numbered part headings of a worksheet, as "1. The program"."""
+    return [f"{n} {title}" for n, title in re.findall(
+        r'<h2 id="part-[\w-]+"><span class="ws-number">(\d+\.)</span>(.*?)</h2>', page)]
+
+
+class PredictWorksheetTest(WebTestCase):
+    """Predict is a printed worksheet: a ruled head, numbered parts, notes in the margin."""
+
+    BODY = "Read the program.\n1. Read each line.\n    Help: print shows one line.\n2. Write what it prints."
+
+    def setUp(self):
+        super().setUp()
+        self.kid = self.login("kid")
+
+    def make(self, answer="1\n2", trace=None):
+        ex = service.create_exercise(self.conn, "Two lines", self.BODY, skill_id="elif",
+                                     kind="predict", code="n = 1\nprint(n)\nprint(2)", answer=answer)
+        if trace:
+            task = json.dumps({"code": "n = 1\nprint(n)\nprint(2)", "answer": answer, "trace": trace})
+            self.conn.execute("UPDATE exercises SET task_json = ? WHERE id = ?", (task, ex))
+            self.conn.commit()
+        return ex
+
+    def page(self, ex):
+        return self.kid.get(f"/kid/exercise/{ex}").text
+
+    def answer(self, ex, prediction):
+        self.post(self.kid, f"/kid/exercise/{ex}/predict", f"/kid/exercise/{ex}",
+                  prediction=prediction)
+        return self.page(ex)
+
+    def test_the_head_says_what_where_and_the_steps(self):
+        page = self.page(self.make())
+        self.assertLess(page.index("Back to Today</a>"), page.index('<article class="ws-sheet">'),
+                        "the way back is above the sheet")
+        head = part(page, '<div class="ws-head">', '<div class="ws-task">')
+        self.assertIn("<h1>Predict: Two lines</h1>", head)
+        self.assertEqual(page.count("<h1"), 1)
+        self.assertIn("Predict (now)", head)
+
+    def test_before_he_answers_the_program_then_his_answer(self):
+        page = self.page(self.make())
+        self.assertEqual(parts(page), ["1. The program", "2. Your answer"])
+        task = part(page, '<div class="ws-task">', "</div>")
+        self.assertIn("<p>Read the program.</p>", task)
+        self.assertIn('<li value="1">Read each line.', task)
+        self.assertNotIn("print shows one line", task, "the help is in the margin")
+        self.assertNotIn("var-box", page)
+        program = part(page, 'id="part-1"', "</section>")
+        self.assertIn("print(n)", program)
+        margin = part(page, '<aside class="ws-margin">', "</aside>")
+        self.assertIn('<p class="ws-label">Help</p>', margin)
+        self.assertIn("<p>print shows one line.</p>", margin)
+        self.assertIn("Words and an example", margin)
+        self.assertIn('href="/kid/words"', margin)
+        answer = part(page, 'id="result"', "</section>")
+        self.assertLess(answer.index("Screen</p>"), answer.index('<textarea id="prediction"'))
+        self.assertIn("Show me what Python prints", answer)
+        self.assertNotIn("This exercise is finished", page)
+
+    def test_after_he_answers_a_table_line_by_line_with_same_or_different(self):
+        page = self.answer(self.make(), "1\n3")
+        self.assertEqual(parts(page), ["1. The program", "2. Your answer and what Python printed",
+                                       "3. Now run the program"])
+        table = part(page, '<table class="compare">', "</table>")
+        self.assertEqual(re.findall(r'<th scope="col">(.*?)</th>', table),
+                         ["Line", "You wrote", "Python printed", "Same?"])
+        rows = re.findall(r"<tr(.*?)</tr>", table, flags=re.DOTALL)[1:]
+        self.assertEqual(len(rows), 2)
+        self.assertIn("Same</td>", rows[0])
+        self.assertNotIn("first-difference", rows[0])
+        self.assertTrue(rows[1].startswith(' class="first-difference"'))
+        self.assertIn("Different</td>", rows[1])
+        self.assertEqual(icons_on(rows[0]) + icons_on(rows[1]), ["same", "different"])
+        self.assertIn('<span class="diff">3</span>', rows[1])
+        with self.subTest("all the same"):
+            page = self.answer(self.make(), "1\n2")
+            note = part(page, '<p class="ws-label">Note</p>', "</aside>")
+            self.assertIn("Your answer is the same as what Python prints.", note)
+            self.assertNotIn("Different", page)
+            self.assertNotIn("first-difference", page)
+
+    def test_the_margin_note_counts_the_same_lines_and_names_the_first_difference(self):
+        page = self.answer(self.make(), "1\n3")
+        note = part(page, '<p class="ws-label">Note</p>', "</aside>")
+        self.assertIn("1 of your 2 lines are the same as Python.", note)
+        self.assertIn("The first difference is on line 2.", note)
+        self.assertIn("Line 2 is marked in yellow.", note)
+
+    def test_how_the_values_change_is_part_3_when_there_is_a_table(self):
+        page = self.answer(self.make(trace={"columns": ["n"], "rows": [["1"]]}), "1\n3")
+        self.assertEqual(parts(page)[2:], ["3. How the values change", "4. Now run the program"])
+        self.assertIn('<table class="trace">', part(page, 'id="part-3"', "</section>"))
+
+    def test_finished_a_rule_and_one_filled_button_back_to_today(self):
+        page = self.answer(self.make(), "1\n3")
+        end = part(page, '<div class="ws-end">', "</div>")
+        self.assertIn("<strong>This exercise is finished.</strong> You do not need to send "
+                      "anything to Dad.", end)
+        self.assertIn('<a class="button primary" href="/kid">Back to Today</a>', end)
+        self.assertEqual(page.count('class="button primary"') + page.count('class="primary"'), 1)
+
+
+class OrderWorksheetTest(WebTestCase):
+    """Order the lines: the same worksheet head, the lines to order as part 1."""
+
+    def setUp(self):
+        super().setUp()
+        self.kid = self.login("kid")
+        self.ex = service.create_exercise(self.conn, "Count", "Put the lines in order.",
+                                          skill_id="while_loop", kind="parsons",
+                                          code="a = 1\nb = 2\nprint(a)", answer="1")
+        self.url = f"/kid/exercise/{self.ex}"
+
+    def order(self, places):
+        self.kid.post(f"{self.url}/order",
+                      data={"_csrf": self.csrf(self.kid, self.url), "place": places})
+        return self.kid.get(self.url).text
+
+    def test_the_head_and_the_lines_to_order(self):
+        page = self.kid.get(self.url).text
+        self.assertIn("<h1>Order the lines: Count</h1>", page)
+        self.assertIn("Order the lines (now)", page)
+        self.assertEqual(parts(page), ["1. Put the lines in order"])
+        self.assertIn("<p>Put the lines in order.</p>", part(page, '<div class="ws-task">', "</div>"))
+        self.assertEqual(part(page, 'id="result"', "</section>").count('name="place"'), 3)
+
+    def test_after_a_try_the_margin_says_how_many_are_in_place(self):
+        page = self.order(["1", "0", "2"])
+        note = part(page, '<p class="ws-label">Note</p>', "</aside>")
+        self.assertIn("1 of 3 lines are in the right place. Check again.", note)
+        self.assertIn("You have 2 tries left.", note)
+
+    def test_solved_shows_the_program_and_the_finished_footer(self):
+        page = self.order(["0", "1", "2"])
+        self.assertEqual(parts(page), ["1. All lines are in the right place"])
+        self.assertIn('<a class="button primary" href="/kid">Back to Today</a>',
+                      part(page, '<div class="ws-end">', "</div>"))
 
 
 class TodayTimetableTest(WebTestCase):

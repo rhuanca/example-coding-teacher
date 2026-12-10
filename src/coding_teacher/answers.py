@@ -32,6 +32,11 @@ class Comparison:
     def same(self) -> bool:
         return self.line is None
 
+    @property
+    def lines_same(self) -> int:
+        """How many of his lines are the same as Python's line at the same place."""
+        return sum(1 for mine, theirs in zip(self.yours, self.python, strict=False) if mine == theirs)
+
     def rows(self) -> list[tuple[int, str, str, bool]]:
         """(line number, yours, Python's, is the first difference), for a side-by-side view."""
         count = max(len(self.yours), len(self.python))

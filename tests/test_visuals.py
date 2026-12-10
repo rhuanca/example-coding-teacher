@@ -137,6 +137,14 @@ class TaskPartsTest(unittest.TestCase):
         self.assertEqual(items(task.steps[3].items), [("help", "the if line ends with a colon.")])
         self.assertEqual(items(task.after), [("text", "When it works, you see the price.")])
 
+    def test_the_help_lines_in_order_for_the_margin(self):
+        self.assertEqual(visuals.task_parts(MAKE_BODY).help_lines,
+                         ['int(input("Age: ")) asks a question and turns the answer into a number.',
+                          "the if line ends with a colon."])
+        self.assertEqual(visuals.task_parts("Help: read slowly.\n1. Read it.").help_lines,
+                         ["read slowly."])
+        self.assertEqual(visuals.task_parts(FIX_BODY).help_lines, [])
+
     def test_no_numbered_steps_shows_the_text_as_it_is(self):
         self.assertIsNone(visuals.task_parts(PROJECT_BODY))
         self.assertIsNone(visuals.task_parts("Just one sentence."))

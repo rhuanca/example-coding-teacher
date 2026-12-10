@@ -140,6 +140,12 @@ class TaskParts:
     steps: list[TaskStep]
     after: list[TaskItem]
 
+    @property
+    def help_lines(self) -> list[str]:
+        """The Help lines, in order (a worksheet shows them in its margin)."""
+        items = self.intro + [i for s in self.steps for i in s.items] + self.after
+        return [i.text for i in items if i.kind == "help"]
+
 
 def task_parts(body: str) -> TaskParts | None:
     """The task cut into intro, numbered steps and what comes after them,

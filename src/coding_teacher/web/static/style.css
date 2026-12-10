@@ -191,9 +191,6 @@ ol.step-boxes { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; p
 ol.step-boxes li { border: 2px solid var(--field); border-radius: 0.5rem; padding: 0.3rem 0.7rem; }
 ol.step-boxes li.done { border-color: var(--accent); }
 ol.step-boxes li.now { border-color: var(--accent); background: #eef6f8; font-weight: 600; }
-table.compare td code { white-space: pre; font-size: 1.05rem; }
-table.compare tr.first-difference td { background: #eef6f8; }
-table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 select { font-family: var(--mono); }
 
 /* Pictures (visuals.py): one accent colour plus text labels, no animation */
@@ -331,8 +328,6 @@ li.var-box { display: inline-flex; flex-direction: column; min-width: 5rem; max-
 /* The frame clips an outline inside it, so the whole screen shows the focus. */
 .screen:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
 .screen textarea:focus-visible { outline: none; }
-table.compare .on-screen { background: #fbfaf7; border-left: 2px solid var(--field); border-right: 2px solid var(--field); }
-table.compare th.on-screen { background: var(--soft); color: var(--accent); }
 
 /* Icons (static/icons.svg): line drawings in the text colour, always beside a word. */
 svg.icon { width: 1.25em; height: 1.25em; vertical-align: -0.25em; margin-right: 0.35em; flex: none; }
@@ -430,4 +425,88 @@ button.link {
   .timetable .exercise-cell, .timetable .what-to-do { grid-column: 1 / -1; width: auto; }
   .timetable .exercise-cell { padding-top: 0; }
   .handed-in li { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Kid: Predict and Order the lines as a printed worksheet (kid/worksheet.html). One wide paper
+   sheet: a ruled head in three cells, numbered parts, a column of margin notes beside each part
+   (under it on a narrow screen), and at the end a rule with the way back. */
+.back { margin: 0 0 0.75rem; }
+.back a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--accent); }
+.ws-sheet {
+  background: var(--card); border-radius: 0.25rem; box-shadow: var(--paper-shadow);
+  padding: 2.5rem 3rem 3rem;
+}
+.ws-label { margin: 0; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.ws-head {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 2px solid var(--text); border-radius: 0.25rem;
+}
+.ws-cell { padding: 0.75rem 1.1rem; min-width: 0; }
+.ws-cell + .ws-cell { border-left: 1px solid #9aa9b5; }
+body.kid .ws-head h1 { font-size: 1.5rem; margin: 0.1rem 0 0; overflow-wrap: anywhere; }
+.ws-value { margin: 0 0 0.25rem; font-weight: 700; }
+.ws-head ol.step-boxes { margin: 0.35rem 0 0; }
+.ws-head ol.step-boxes li { border-radius: 0.25rem; border-width: 1px; border-color: #9aa9b5; font-size: 1rem; }
+.ws-head ol.step-boxes li.now { border: 2px solid var(--text); background: #eef2f5; font-weight: 700; }
+.ws-head ol.step-boxes li.done { border-color: var(--accent); }
+.ws-practise { grid-column: 1 / -1; margin: 0; padding: 0.75rem 1.1rem; border-top: 1px solid #9aa9b5; }
+.ws-task { margin: 1.75rem 0 0; }
+.ws-task p, .ws-task ol { margin: 0 0 0.5rem; }
+.ws-task pre.code { margin: 0.25rem 0 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 18.75rem; column-gap: 2.5rem;
+  align-items: start; margin-top: 2.25rem;
+}
+.ws-part { min-width: 0; }
+.ws-part h2 { display: flex; margin: 0 0 0.75rem; }
+.ws-number { flex: none; width: 2.5rem; }
+.ws-part pre.code { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #9aa9b5; border-radius: 0.25rem; background: #f6f4ee; line-height: 1.8; }
+.ws-notes { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+.ws-margin { border-left: 2px solid #a9bfd1; padding-left: 1.25rem; margin-top: 3.2rem; min-width: 0; }
+.ws-notes .ws-margin + .ws-margin { margin-top: 0; }
+.ws-margin .ws-label { font-weight: 700; }
+.ws-margin p { margin: 0.4rem 0 0; }
+.ws-margin a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--accent); }
+.ws-margin details { margin-top: 0.5rem; }
+.ws-margin pre.code { font-size: 1rem; }
+.ws-actions { margin: 0; }
+/* The tables of a worksheet: ruled, a grey head row, written words in every cell. */
+.ws-part table { font-size: inherit; border: 2px solid var(--text); }
+.ws-part table th, .ws-part table td { padding: 0.7rem 0.75rem; border: 0; border-bottom: 1px solid #9aa9b5; border-left: 1px solid #9aa9b5; vertical-align: top; }
+.ws-part table thead th { background: #eef2f5; font-size: 1rem; border-bottom: 2px solid var(--text); }
+.ws-part table th:first-child, .ws-part table td:first-child { border-left: 0; }
+.ws-part table caption { color: var(--muted); margin: -0.5rem 0 0.75rem 2.5rem; }
+table.compare code { white-space: pre-wrap; overflow-wrap: anywhere; }
+table.compare td:first-child { width: 3.5rem; }
+table.compare .same-cell { width: 9.5rem; white-space: nowrap; }
+/* The first difference: soft yellow (never red), the line number and the word in bold. */
+table.compare tr.first-difference td { background: #fbe9a6; }
+table.compare tr.first-difference td:first-child, table.compare tr.first-difference .same-cell { font-weight: 700; }
+table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+/* How the values change: the heading of the part says it, so the caption is for screen readers. */
+.ws-part table.trace { width: 100%; margin: 0; }
+.ws-part table.trace caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ws-end {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem 1.5rem;
+  margin-top: 2.5rem; padding-top: 1.5rem; border-top: 2px solid var(--text);
+}
+.ws-end p { margin: 0; }
+.ws-end .button { margin: 0; min-height: 3.5rem; display: inline-flex; align-items: center; padding: 0.6rem 2rem; font-weight: 700; white-space: nowrap; }
+@media (max-width: 64rem) {
+  .ws-row { grid-template-columns: minmax(0, 1fr); }
+  .ws-margin { margin-top: 1.25rem; }
+  .ws-notes { margin-top: 1.25rem; }
+  .ws-notes .ws-margin { margin-top: 0; }
+}
+@media (max-width: 48rem) {
+  .ws-sheet { padding: 1.25rem 1rem 1.5rem; }
+  .ws-head { grid-template-columns: minmax(0, 1fr); }
+  .ws-cell + .ws-cell { border-left: 0; border-top: 1px solid #9aa9b5; }
+  .ws-part table th, .ws-part table td { padding: 0.5rem 0.4rem; }
+  table.compare td:first-child { width: 2.5rem; }
+  table.compare .same-cell { width: auto; white-space: normal; }
+  /* Break a printed line between words where it can, and keep the words whole. */
+  table.compare code { overflow-wrap: break-word; font-size: 1rem; }
+  .ws-part table caption { margin-left: 0; }
+  .ws-number { width: 2rem; }
 }
