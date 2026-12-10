@@ -9,7 +9,7 @@
   {% if editing and words is not none %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.css">{% endif %}
 {% endblock %}
 
-{% from "_macros.html" import numbered, aid, trace_table, run_console %}
+{% from "_macros.html" import numbered, aid, trace_table, run_console, icon, kind_icon %}
 
 {% macro changes_list(f) -%}
   {% if f.praise %}<p class="praise">{{ f.praise }}</p>{% endif %}
@@ -36,7 +36,7 @@
   <ol class="step-boxes" aria-label="Steps for this skill">
     {% for kind in skill.steps %}
     <li class="{% if kind == exercise.kind %}now{% elif kind in steps_done %}done{% endif %}">
-      {{ kind_labels[kind] }}{% if kind == exercise.kind %} (now){% elif kind in steps_done %} (done){% endif %}
+      {{ kind_icon(kind) }}{{ kind_labels[kind] }}{% if kind == exercise.kind %} (now){% elif kind in steps_done %} (done){% endif %}
     </li>
     {% endfor %}
   </ol>
@@ -56,7 +56,7 @@
   <ol class="step-boxes" aria-label="Milestones of the project">
     {% for text in milestones %}
     <li class="{% if loop.index == exercise.milestone %}now{% elif loop.index < exercise.milestone %}done{% endif %}">
-      Milestone {{ loop.index }}{% if loop.index == exercise.milestone %} (now){% elif loop.index < exercise.milestone %} (done){% endif %}
+      {{ icon("flag") }}Milestone {{ loop.index }}{% if loop.index == exercise.milestone %} (now){% elif loop.index < exercise.milestone %} (done){% endif %}
     </li>
     {% endfor %}
   </ol>

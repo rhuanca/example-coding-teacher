@@ -192,6 +192,10 @@ pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius:
 .console-input { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .console-input input { flex: 1 1 12rem; }
 
+/* Icons (static/icons.svg): line drawings in the text colour, always beside a word. */
+svg.icon { width: 1.25em; height: 1.25em; vertical-align: -0.25em; margin-right: 0.35em; flex: none; }
+ol.step-boxes li { display: inline-flex; align-items: center; }
+
 /* Kid: the Ctrl+Space word list. Calm, readable, the word first. */
 .CodeMirror-hints { font-size: 1rem; border-radius: 0.5rem; padding: 0.25rem; max-height: 16rem; }
 .CodeMirror-hint { display: flex; gap: 1rem; align-items: baseline; padding: 0.3rem 0.6rem; color: inherit; }

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}My path{% endblock %}
 {% block heading %}My path{% endblock %}
-{% from "_macros.html" import numbered %}
+{% from "_macros.html" import numbered, kind_icon %}
 
 {% set words = {"done": "Done", "now": "Now", "later": "Later"} %}
 {% set station_words = {"done": "done", "now": "you are here", "later": "later"} %}
@@ -43,7 +43,7 @@
           <ol class="step-boxes" aria-label="Steps for this skill">
             {% for kind in row.skill.steps %}
             <li class="{% if kind == next_kind %}now{% elif kind in steps_done %}done{% endif %}">
-              {{ kind_labels[kind] }}{% if kind == next_kind %} (now){% elif kind in steps_done %} (done){% endif %}
+              {{ kind_icon(kind) }}{{ kind_labels[kind] }}{% if kind == next_kind %} (now){% elif kind in steps_done %} (done){% endif %}
             </li>
             {% endfor %}
           </ol>

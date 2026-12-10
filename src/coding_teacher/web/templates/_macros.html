@@ -1,6 +1,15 @@
 {# Shared by the kid's and the parent's pages. Pictures are drawn from data
    (visuals.py): no code is run. #}
 
+{# An icon from static/icons.svg. Decoration only: the word is always next to it. #}
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro kind_icon(kind) -%}
+{{ icon({"predict": "eye", "parsons": "lines", "fix": "wrench", "modify": "change", "make": "pencil"}[kind]) }}
+{%- endmacro %}
+
 {% macro numbered(code, marked=()) -%}
 <pre class="code">{% for line in code.splitlines() %}<span class="{% if loop.index in marked %}hl{% endif %}"><span class="ln">{{ "%3d"|format(loop.index) }}</span> {{ line }}{% if loop.index in marked %}   <span class="look">&larr; look here</span>{% endif %}</span>
 {% endfor %}</pre>
