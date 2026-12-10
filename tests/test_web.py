@@ -191,7 +191,7 @@ class FlowTest(WebTestCase):
 
         page = f"/kid/exercise/{ex}"
         self.post(kid, f"{page}/submit", page, code="x = 1 + 2\nprint(x)")
-        self.assertIn("is looking at your code", kid.get(page).text)
+        self.assertIn("will look at your code", kid.get(page).text)
         self.wait_for_review(ex)
 
         parent_page = dad.get(f"/parent/exercise/{ex}").text

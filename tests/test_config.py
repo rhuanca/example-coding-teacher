@@ -15,7 +15,7 @@ class ConfigTest(unittest.TestCase):
     def test_waiting_text(self):
         default = Config.from_env({"TEACHER_SESSION_SECRET": SECRET, "TEACHER_PARENT_NAME": "Papa"})
         self.assertEqual(default.kid_waiting_text,
-                         "Papa is looking at your code. You do not need to do anything now.")
+                         "Papa will look at your code. You do not need to do anything now.")
         own = Config.from_env({"TEACHER_SESSION_SECRET": SECRET,
                                "TEACHER_WAITING_TEXT": " Dad reads this in the evening. "})
         self.assertEqual(own.kid_waiting_text, "Dad reads this in the evening.")

@@ -40,7 +40,7 @@ uv run teacher serve                  # http://127.0.0.1:8000
 | `TEACHER_GENERATE_MODEL` | `claude-sonnet-5-5` | Model for exercise suggestions. |
 | `TEACHER_DAILY_LLM_CAP` | `12` | AI calls allowed per day, reviews and suggestions together (local midnight). |
 | `TEACHER_PARENT_NAME` | `Dad` | What the kid's pages call the parent. |
-| `TEACHER_WAITING_TEXT` | "Dad is looking at your code…" | What the kid reads while his code waits for you, such as "Dad reads your code in the evening." |
+| `TEACHER_WAITING_TEXT` | "Dad will look at your code…" | What the kid reads while his code waits for you, such as "Dad reads your code in the evening." |
 | `TEACHER_INSECURE_COOKIES` | unset | `1` allows the login cookie over plain http. |
 | `TEACHER_PUBLIC_URL` | unset | `https://…` address; the app then answers only to that host. |
 | `TEACHER_ACCESS_TEAM_DOMAIN` | unset | Cloudflare Access team domain, bare. With the next one, every page needs a valid Access sign-in. |

@@ -36,7 +36,7 @@ class Config:
 
     @property
     def kid_waiting_text(self) -> str:
-        return self.waiting_text or (f"{self.parent_name} is looking at your code. "
+        return self.waiting_text or (f"{self.parent_name} will look at your code. "
                                      "You do not need to do anything now.")
 
     @property

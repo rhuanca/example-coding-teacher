@@ -406,7 +406,7 @@ def create_app(
             needs_review = service.kid_submit(conn, exercise_id, code, filename)
         except InvalidTransition:
             return redirect(here, request, f"Your code is already sent. {config.parent_name} "
-                            "is looking at it. You do not need to send it again.")
+                            "will look at it. You do not need to send it again.")
         if needs_review:
             runner.start(exercise_id)
             return redirect(here, request, f"Thank you. Your code was sent to "
