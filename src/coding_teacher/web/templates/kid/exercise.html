@@ -166,22 +166,25 @@
     <form method="post" action="/kid/exercise/{{ exercise.id }}/predict">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <label for="prediction">Write each line the program prints, in order</label>
-      <textarea id="prediction" name="prediction" rows="6" spellcheck="false" autocapitalize="none"></textarea>
+      <div class="screen">
+        <p class="screen-bar" aria-hidden="true">{{ icon("play") }}Screen</p>
+        <textarea id="prediction" name="prediction" rows="6" spellcheck="false" autocapitalize="none"></textarea>
+      </div>
       <button type="submit" class="primary" data-sending="Sending…">Show me what Python prints</button>
     </form>
   {% elif comparison and comparison.python %}
     <h2>Your answer and what Python prints</h2>
     <table class="compare">
-      <thead><tr><th scope="col">Line</th><th scope="col">Your answer</th><th scope="col">What Python prints</th></tr></thead>
+      <thead><tr><th scope="col">Line</th><th scope="col">Your answer</th><th scope="col" class="on-screen">{{ icon("play") }}What Python prints</th></tr></thead>
       <tbody>
       {% for n, yours, python, first in comparison.rows() %}
         <tr{% if first %} class="first-difference"{% endif %}>
           <td>{{ n }}</td>
           {% if first %}
           <td><code>{{ yours[:comparison.column] }}<span class="diff">{{ yours[comparison.column:] or " " }}</span></code></td>
-          <td><code>{{ python[:comparison.column] }}<span class="diff">{{ python[comparison.column:] or " " }}</span></code></td>
+          <td class="on-screen"><code>{{ python[:comparison.column] }}<span class="diff">{{ python[comparison.column:] or " " }}</span></code></td>
           {% else %}
-          <td><code>{{ yours }}</code></td><td><code>{{ python }}</code></td>
+          <td><code>{{ yours }}</code></td><td class="on-screen"><code>{{ python }}</code></td>
           {% endif %}
         </tr>
       {% endfor %}

@@ -72,11 +72,15 @@
         <button type="button" class="stop">Stop</button>
       </p>
       <p class="ide-status" aria-live="polite"></p>
-      <pre class="console" role="log" aria-label="What your program prints"></pre>
-      <div class="console-input" hidden>
-        <label for="console-answer">Your answer</label>
-        <input id="console-answer" autocomplete="off" spellcheck="false" autocapitalize="none">
-        <button type="button">Send answer</button>
+      {# Framed as a screen: what the program shows, and where he answers input(). #}
+      <div class="screen">
+        <p class="screen-bar" aria-hidden="true">{{ icon("play") }}Screen</p>
+        <pre class="console" role="log" aria-label="What your program prints"></pre>
+        <div class="console-input" hidden>
+          <label for="console-answer">Your answer</label>
+          <input id="console-answer" autocomplete="off" spellcheck="false" autocapitalize="none">
+          <button type="button">Send answer</button>
+        </div>
       </div>
     </section>
 {%- endmacro %}

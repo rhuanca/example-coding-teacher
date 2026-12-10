@@ -169,12 +169,120 @@ class WorksheetTest(WebTestCase):
                                      code="print(int(input()))")
         self.assertNotIn("At the start:", kid.get(f"/kid/exercise/{ex}").text, "no box, no label")
 
+    def test_what_the_program_shows_is_framed_as_a_screen(self):
+        kid = self.login("kid")
+        ex = service.create_exercise(self.conn, "T", "Do it.", skill_id="elif", kind="fix",
+                                     code="print(1)")
+        _, answer = columns(kid.get(f"/kid/exercise/{ex}").text)
+        screen = answer[answer.index('<div class="screen">'):]
+        self.assertIn("Screen</p>", screen)
+        self.assertLess(screen.index('<pre class="console"'), screen.index('class="console-input"'),
+                        "his input() answers are on the screen too")
+
+    def test_predict_is_written_on_a_screen_and_python_answers_on_one(self):
+        kid = self.login("kid")
+        ex = service.create_exercise(self.conn, "P", "Read it.", skill_id="elif", kind="predict",
+                                     code="print(1)\nprint(2)", answer="1\n2")
+        _, answer = columns(kid.get(f"/kid/exercise/{ex}").text)
+        screen = answer[answer.index('<div class="screen">'):]
+        self.assertLess(screen.index("Screen</p>"), screen.index('<textarea id="prediction"'))
+        token = self.csrf(kid, f"/kid/exercise/{ex}")
+        kid.post(f"/kid/exercise/{ex}/predict", data={"_csrf": token, "prediction": "1\n3"})
+        _, answer = columns(kid.get(f"/kid/exercise/{ex}").text)
+        table = answer[answer.index('<table class="compare">'):answer.index("</table>")]
+        self.assertEqual(table.count('class="on-screen"'), 3, "the heading and both rows")
+        self.assertIn("What Python prints", table)
+
     def test_every_step_picture_is_drawn(self):
         self.assertLessEqual(set(visuals.VERB_ICONS.values()), sprite_ids())
 
     def test_other_pages_keep_the_narrow_column(self):
-        self.assertIn('<main class="">', self.login("kid").get("/kid").text)
+        self.assertIn('<main class="">', self.login("kid").get("/kid/path").text)
 
+
+class TodayGridTest(WebTestCase):
+    def setUp(self):
+        super().setUp()
+        self.kid = self.login("kid")
+
+    def set_status(self, ex, status):
+        self.conn.execute("UPDATE exercises SET status = ?, done_at = CURRENT_TIMESTAMP "
+                          "WHERE id = ?", (status, ex))
+        self.conn.commit()
+
+    def today(self):
+        return self.kid.get("/kid").text
+
+    def test_today_is_wide_and_the_cards_are_in_a_grid(self):
+        service.create_exercise(self.conn, "Sum", "Add.")
+        page = self.today()
+        self.assertIn('<main class="wide">', page)
+        grid = page[page.index('<div class="today-grid">'):]
+        self.assertIn('<section class="card exercise-card">', grid)
+
+    def test_each_card_says_its_kind_with_its_icon(self):
+        for kind in curriculum.KINDS:
+            service.create_exercise(self.conn, f"A {kind}", "Do it.", kind=kind, code="print(1)",
+                                    answer="1")
+        page = self.today()
+        for kind, label in curriculum.KIND_LABELS.items():
+            with self.subTest(kind=kind):
+                card = page[page.index(f"<h2>A {kind}</h2>") - 400:page.index(f"<h2>A {kind}</h2>")]
+                self.assertIn('<p class="kind">', card)
+                self.assertIn(label, card)
+                self.assertTrue(icons_on(card), "the kind has its picture")
+
+    def test_messages_from_dad_come_first_and_the_cards_are_numbered(self):
+        service.create_exercise(self.conn, "New one", "Add.")
+        message = service.create_exercise(self.conn, "With message", "Add.")
+        self.set_status(message, "feedback_sent")
+        page = self.today()
+        chips = re.findall(r'<p class="chip">(.*?)</p>', page)
+        self.assertEqual([re.sub(r"<svg.*?</svg>", "", c) for c in chips],
+                         ["Message from Dad", "New"], "the state in words, Dad's message first")
+        self.assertIn("envelope", chips[0])
+        self.assertEqual(re.findall(r'<span class="number">(\d+)</span>', page), ["1", "2"])
+        self.assertIn("Start with number 1.", page)
+
+    def test_one_card_has_no_number(self):
+        service.create_exercise(self.conn, "Only one", "Add.")
+        page = self.today()
+        self.assertNotIn('class="number"', page)
+        self.assertNotIn("Start with number 1.", page)
+
+    def test_sent_ones_wait_in_their_own_row(self):
+        sent = service.create_exercise(self.conn, "Sent one", "Add.")
+        service.create_exercise(self.conn, "Open one", "Add.")
+        self.set_status(sent, "awaiting_parent")
+        page = self.today()
+        waiting = page[page.index('<section class="waiting">'):]
+        self.assertIn("Waiting for Dad", waiting)
+        self.assertIn("<h3>Sent one</h3>", waiting)
+        self.assertIn("See my code", waiting)
+        self.assertLess(page.index("<h2>Open one</h2>"), page.index("Waiting for Dad"))
+        self.assertNotIn('class="number"', page, "one card to do: no number")
+
+    def test_finished_ones_are_in_their_own_row_after_the_open_ones(self):
+        done = service.create_exercise(self.conn, "Done one", "Add.")
+        service.create_exercise(self.conn, "Open one", "Add.")
+        self.set_status(done, "done")
+        page = self.today()
+        self.assertLess(page.index("<h2>Open one</h2>"), page.index("Finished today"))
+        finished = page[page.index('<section class="finished">'):]
+        self.assertIn("<h3>Done one</h3>", finished, "under the Finished today heading")
+        self.assertIn('class="today-grid small-cards"', finished)
+        self.assertIn("Look again", finished)
+
+    def test_no_finished_row_when_nothing_is_finished(self):
+        service.create_exercise(self.conn, "Open one", "Add.")
+        self.assertNotIn("Finished today", self.today())
+
+    def test_only_one_today_is_above_the_cards_and_coming_next_below(self):
+        service.create_exercise(self.conn, "First", "Add.")
+        service.create_exercise(self.conn, "Second", "Add.")
+        page = self.today()
+        self.assertLess(page.index("Only one today"), page.index("<h2>First</h2>"))
+        self.assertLess(page.index("<h2>Second</h2>"), page.index("Coming next:"))
 
 if __name__ == "__main__":
     unittest.main()

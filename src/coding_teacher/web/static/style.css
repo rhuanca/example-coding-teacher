@@ -31,6 +31,8 @@ main { max-width: 46rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; }
 .top .home { font-weight: 600; color: var(--accent); text-decoration: none; font-size: 1.3rem; }
 .top nav { display: flex; align-items: center; gap: 1rem; }
 .top .logout { margin-left: auto; }
+.top .logout button { white-space: nowrap; }
+.top nav { flex-wrap: wrap; row-gap: 0.25rem; min-width: 0; }
 
 .badge:empty { display: none; }
 .badge:not(:empty) {
@@ -252,6 +254,25 @@ li.var-box { display: inline-flex; flex-direction: column; min-width: 5rem; max-
   background: var(--card); font-size: 1.1rem; text-align: center; overflow-wrap: anywhere;
 }
 
+/* What a program shows, framed as a screen: a bar that says Screen, a calm light inside. */
+.screen { border: 2px solid var(--field); border-radius: 0.6rem; overflow: hidden; background: #fbfaf7; margin: 0.5rem 0; }
+.screen-bar {
+  display: flex; align-items: center; margin: 0; padding: 0.25rem 0.75rem;
+  background: var(--soft); color: var(--accent); font-weight: 600; font-size: 1rem;
+  border-bottom: 1px solid var(--field);
+}
+.screen pre.console { border: 0; border-radius: 0; margin: 0; background: transparent; }
+.screen .console-input { padding: 0 0.75rem 0.75rem; }
+.screen textarea {
+  display: block; border: 0; border-radius: 0; background: transparent;
+  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 1.05rem;
+}
+/* The frame clips an outline inside it, so the whole screen shows the focus. */
+.screen:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.screen textarea:focus-visible { outline: none; }
+table.compare .on-screen { background: #fbfaf7; border-left: 2px solid var(--field); border-right: 2px solid var(--field); }
+table.compare th.on-screen { background: var(--soft); color: var(--accent); }
+
 /* Icons (static/icons.svg): line drawings in the text colour, always beside a word. */
 svg.icon { width: 1.25em; height: 1.25em; vertical-align: -0.25em; margin-right: 0.35em; flex: none; }
 ol.step-boxes li { display: inline-flex; align-items: center; }
@@ -268,3 +289,30 @@ li.CodeMirror-hint-active .hint-about { color: inherit; }
 /* Kid: Words I know. One skill after another, a line between them. */
 .words-skill + .words-skill { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.5rem; }
 .words-skill h3 { margin-bottom: 0.25rem; }
+
+/* Kid: Today as a grid of cards. Each card says in words what kind it is and where it is. */
+.today-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.25rem; align-items: stretch; }
+.today-grid .card { margin: 0; display: flex; flex-direction: column; }
+.exercise-card .kind { margin: 0 0 0.5rem; }
+.exercise-card .kind svg.icon { color: var(--accent); }
+.exercise-card .number {
+  display: inline-block; min-width: 2rem; height: 2rem; line-height: 2rem; margin-right: 0.35rem;
+  border-radius: 50%; background: var(--accent); color: var(--accent-text); text-align: center; font-weight: 700;
+}
+.exercise-card h2, .exercise-card h3 { margin: 0 0 0.5rem; }
+.exercise-card .kind svg.icon { width: 1.6rem; height: 1.6rem; }
+.exercise-card .chip {
+  align-self: flex-start; margin: 0 0 0.5rem; padding: 0.1rem 0.8rem;
+  border: 1px solid var(--field); border-radius: 1rem; background: var(--soft); font-size: 1rem;
+}
+/* "Not today" always sits under the main button, in the same place on every card. */
+.exercise-card .card-actions { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+.exercise-card .card-actions .button { margin-top: 1rem; }
+.exercise-card .card-actions form.inline { margin: 0; }
+.waiting, .finished { margin-top: 2rem; }
+.start-here { margin: 0 0 0.75rem; }
+form.one-today { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0 0 1.5rem; }
+.small-cards { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+.small-cards .card { padding: 1rem; background: #fbfaf7; }
+.small-cards .status { font-size: 1.05rem; }
+.today-grid ~ .coming, .waiting ~ .coming, .finished ~ .coming { margin-top: 2rem; }
