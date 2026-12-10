@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block title %}{{ exercise.title }}{% endblock %}
-{% block heading %}{{ exercise.title }}{% endblock %}
 {% block page_class %}wide{% endblock %}
 {% set editing = not exercise.answered and exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
 {# Predict: after he answers, he runs the program here (read only). #}
@@ -10,17 +9,12 @@
   {% if editing and words is not none %}<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/addon/hint/show-hint.css">{% endif %}
 {% endblock %}
 
-{% from "_macros.html" import numbered, aid, trace_table, run_console, icon, kind_icon %}
+{% from "_macros.html" import numbered, aid, trace_table, run_console, icon, kind_icon, note %}
 
-{# Predict and Order the lines are a worksheet (kid/worksheet.html): its title is on the
-   sheet, under a link back to Today. #}
+{# Every exercise is a worksheet: its title is on the sheet, under a link back to Today. #}
 {% block page_top %}
-{% if exercise.answered %}
 <p class="back"><a href="/kid">{{ icon("back") }}Back to Today</a></p>
 {{ self.notice() }}
-{% else %}
-{{ super() }}
-{% endif %}
 {% endblock %}
 
 {% macro changes_list(f) -%}
@@ -35,142 +29,153 @@
   {% endfor %}
 {%- endmacro %}
 
+{# A line of the task: code or output in the code font, else a paragraph. Help lines are in
+   the Help note under the steps. #}
 {% macro task_item(item) -%}
   {%- if item.kind == "code" %}<pre class="code task-code">{{ item.text }}</pre>
-  {%- elif item.kind == "help" %}<p class="task-help">{{ icon("bulb") }}<strong>Help:</strong> {{ item.text }}</p>
-  {%- else %}<p class="task-para">{{ item.text }}</p>{% endif %}
+  {%- elif item.kind != "help" %}<p class="task-para">{{ item.text }}</p>{% endif %}
 {%- endmacro %}
 
 {% block content %}
 {% if exercise.answered %}
 {% include "kid/worksheet.html" %}
 {% else %}
-{# Two columns on a wide screen, like a worksheet on the desk and his answer beside it.
-   The sheet: where on the path, status (when finished), task, messages.
-   The answer: what he does now. On a narrow screen the answer comes under the sheet. #}
-
-<div class="worksheet">
-<div class="sheet">
-<p class="sheet-head"><span>Worksheet</span> <span>{{ today.strftime("%A") }} {{ today.day }} {{ today.strftime("%B") }}</span></p>
-
-{% if skill %}
-<section class="card path-step">
-  <p class="where">{{ level.title }} · {{ skill.title }}{% if exercise.is_review %} · a short review{% endif %}</p>
-  {% if not exercise.is_review %}
-  <ol class="step-boxes" aria-label="Steps for this skill">
-    {% for kind in skill.steps %}
-    <li class="{% if kind == exercise.kind %}now{% elif kind in steps_done %}done{% endif %}">
-      {{ kind_icon(kind) }}{{ kind_labels[kind] }}{% if kind == exercise.kind %} (now){% elif kind in steps_done %} (done){% endif %}
-    </li>
-    {% endfor %}
-  </ol>
-  {% endif %}
-  <p>Today you practise: {{ skill.can_do }}</p>
-  <details>
-    <summary>Words and an example</summary>
-    <p>Words: {% for word in skill.keywords %}<code>{{ word }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
-    {% if skill.example %}{{ numbered(skill.example) }}{% endif %}
-  </details>
-</section>
-{% endif %}
-
-{% if project %}
-<section class="card path-step">
-  <p class="where">{{ project.title }} · Project: {{ project_name }} · Milestone {{ exercise.milestone }} of {{ milestones|length }}</p>
-  <ol class="step-boxes" aria-label="Milestones of the project">
-    {% for text in milestones %}
-    <li class="{% if loop.index == exercise.milestone %}now{% elif loop.index < exercise.milestone %}done{% endif %}">
-      {{ icon("flag") }}Milestone {{ loop.index }}{% if loop.index == exercise.milestone %} (now){% elif loop.index < exercise.milestone %} (done){% endif %}
-    </li>
-    {% endfor %}
-  </ol>
-  <p>A project takes several days. Today you do milestone {{ exercise.milestone }}: {{ milestones[exercise.milestone - 1] }}</p>
-</section>
-{% endif %}
-
-{% if exercise.status == Status.DONE %}
-  <p class="card status">This exercise is finished. Well done.</p>
-{% endif %}
-
-<section class="card">
-  <h2>Your task</h2>
-  {# Lines indented with 4 spaces are code or output: shown in the code font. #}
-  {% if task %}
-  {# Numbered steps as cards: the number, a picture of the action, the sentence. #}
-  {% if task.intro %}<div class="task-text">{% for item in task.intro %}{{ task_item(item) }}{% endfor %}</div>{% endif %}
-  <ol class="task-steps">
-    {% for s in task.steps %}
-    <li class="task-step">
-      <p class="step-head"><span class="step-number">{{ s.number }}</span>{% if s.icon %}{{ icon(s.icon) }}{% endif %}</p>
-      <p class="step-text">{{ s.text }}</p>
-      {% for item in s.items %}{{ task_item(item) }}{% endfor %}
-    </li>
-    {% endfor %}
-  </ol>
-  {% if task.after %}<div class="task-text">{% for item in task.after %}{{ task_item(item) }}{% endfor %}</div>{% endif %}
-  {% else %}
-  <div class="task-text">
-  {%- for line in exercise.body_md.splitlines() %}
-    {%- if line.startswith("    ") %}<pre class="code task-code">{{ line[4:] }}</pre>
-    {%- elif line.strip() %}<p class="task-line">{{ line }}</p>
-    {%- else %}<div class="gap"></div>{% endif %}
-  {%- endfor %}
+{# Fix the bug, Change it, Make it. Two columns on a wide screen: the worksheet (what to do)
+   and his desk (his code, the screen, the send button). On a narrow screen the desk comes
+   under the sheet. #}
+<div class="code-book">
+<article class="ws-sheet code-sheet">
+  <div class="ws-head">
+    <div class="ws-cell">
+      <p class="ws-label">Worksheet · {{ kind_labels[exercise.kind] }}</p>
+      <h1>{{ exercise.title }}</h1>
+    </div>
   </div>
-  {% endif %}
-  {% if exercise.code %}
-  {% if editing and exercise.status == Status.ASSIGNED and not project %}
-  {# The same program is in his editor: one copy to change, not two to compare. #}
-  <p>The program is in the box "Your code". Change it there.</p>
-  <details>
-    <summary>The program at the start (to read)</summary>
+
+  <section class="code-part" aria-labelledby="the-task">
+    <h2 id="the-task">The task</h2>
+    {# Lines indented with 4 spaces are code or output: shown in the code font. #}
+    {% if task %}
+    {% for item in task.intro %}{{ task_item(item) }}{% endfor %}
+    {% else %}
+    {%- for line in exercise.body_md.splitlines() if line.strip() %}
+      {%- if line.startswith("    ") %}<pre class="code task-code">{{ line[4:] }}</pre>
+      {%- else %}<p class="task-line">{{ line }}</p>{% endif %}
+    {%- endfor %}
+    {% endif %}
+    {% if exercise.code %}
+    {% if editing and exercise.status == Status.ASSIGNED and not project %}
+    {# The same program is in his editor: one copy to change, not two to compare. #}
+    <p>The program is in the box "Your code". Change it there.</p>
+    <details>
+      <summary>The program at the start (to read)</summary>
+      {{ numbered(exercise.code) }}
+    </details>
+    {% else %}
+    <h3>{% if project %}Your program so far{% else %}The program{% endif %}</h3>
+    {% if project %}<p class="small">It is also in the box below. Add the new part there.</p>{% endif %}
     {{ numbered(exercise.code) }}
+    {% endif %}
+    {% endif %}
+  </section>
+
+  {% if task %}
+  <section class="code-part" aria-labelledby="the-steps">
+    <h2 id="the-steps">Steps</h2>
+    <ol class="ws-steps">
+      {% for s in task.steps %}
+      <li><span class="ws-number">{{ s.number }}.</span>
+        <div><p class="step-text">{{ s.text }}</p>{% for item in s.items %}{{ task_item(item) }}{% endfor %}</div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% for item in task.after %}{{ task_item(item) }}{% endfor %}
+  </section>
+  {% endif %}
+
+  {% if (task and task.help_lines) or (exercise.kind == "fix" and exercise.trace) %}
+  {% call note("Help") %}
+    {% for text in (task.help_lines if task else []) %}<p>{{ text }}</p>{% endfor %}
+    {% if exercise.kind == "fix" and exercise.trace %}
+    <details>
+      <summary>Help: how the values change</summary>
+      {{ trace_table(exercise.trace) }}
+    </details>
+    {% endif %}
+  {% endcall %}
+  {% endif %}
+
+  {% if exercise.status == Status.FEEDBACK_SENT and latest %}
+  <section class="card message">
+    <h2>Message from {{ parent_name }}</h2>
+    {{ changes_list(latest) }}
+  </section>
+  {% endif %}
+
+  {% if exercise.status == Status.DONE and (earlier or latest) %}
+  <details class="card">
+    <summary>{{ parent_name }}'s messages (you already did these)</summary>
+    {% for f in earlier %}{{ changes_list(f) }}{% endfor %}
+    {% if latest %}{{ changes_list(latest) }}{% endif %}
   </details>
-  {% else %}
-  <h3>{% if project %}Your program so far{% else %}The program{% endif %}</h3>
-  {% if project %}<p class="small">It is also in the box below. Add the new part there.</p>{% endif %}
-  {{ numbered(exercise.code) }}
-  {% endif %}
-  {% if boxes %}
-  {# The first value of each variable, read from the program (not run). #}
-  <p class="aid-label">At the start:</p>
-  <ul class="var-boxes">
-    {% for name, value in boxes %}
-    <li class="var-box"><span class="var-name">{{ name }}</span><span class="visually-hidden"> holds </span><code class="var-value">{{ value }}</code></li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-  {% endif %}
-  {% if exercise.kind == "fix" and exercise.trace %}
-  <details>
-    <summary>Help: how the values change</summary>
-    {{ trace_table(exercise.trace) }}
+  {% elif earlier %}
+  <details class="card">
+    <summary>{{ parent_name }}'s first message (you already did this)</summary>
+    {% for f in earlier %}{{ changes_list(f) }}{% endfor %}
   </details>
   {% endif %}
-</section>
 
+  {# `round` counts what he sent; the send after MAX_ROUNDS reviews is the final one. #}
+  {% if exercise.status != Status.DONE %}
+  {% call note("Sending") %}
+    <p>You can send {{ MAX_ROUNDS + 1 }} times. After the first {{ MAX_ROUNDS }} times, {{ parent_name }} sends you changes.
+      The {{ ["first", "second", "third", "fourth", "fifth"][MAX_ROUNDS] }} time is final.</p>
+    {% if exercise.round == 0 %}
+    <p>You have not sent yet.</p>
+    {% else %}
+    <p>You sent {{ exercise.round }} {% if exercise.round == 1 %}time{% else %}times{% endif %}.
+      {% if exercise.status == Status.FEEDBACK_SENT %}{% if final %}The next time is the final one.{% else %}You can send {{ MAX_ROUNDS + 1 - exercise.round }} more times.{% endif %}{% endif %}</p>
+    {% endif %}
+  {% endcall %}
+  {% endif %}
 
-{% if exercise.status == Status.FEEDBACK_SENT and latest %}
-<section class="card message">
-  <h2>Message from {{ parent_name }}</h2>
-  {{ changes_list(latest) }}
-</section>
-{% endif %}
+  {% if skill %}
+  {% call note("This skill") %}
+    <p class="ws-value">{{ level.title }} · {{ skill.title }}{% if exercise.is_review %} · a short review{% endif %}</p>
+    {% if not exercise.is_review %}
+    <ol class="step-boxes" aria-label="Steps for this skill">
+      {% for kind in skill.steps %}
+      <li class="{% if kind == exercise.kind %}now{% elif kind in steps_done %}done{% endif %}">
+        {{ kind_icon(kind) }}{{ kind_labels[kind] }}{% if kind == exercise.kind %} (now){% elif kind in steps_done %} (done){% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    <p>Today you practise: {{ skill.can_do }}</p>
+    <details>
+      <summary>Words and an example</summary>
+      <p>Words: {% for word in skill.keywords %}<code>{{ word }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+      {% if skill.example %}{{ numbered(skill.example) }}{% endif %}
+    </details>
+  {% endcall %}
+  {% endif %}
 
-{% if exercise.status == Status.DONE and (earlier or latest) %}
-<details class="card">
-  <summary>{{ parent_name }}'s messages (you already did these)</summary>
-  {% for f in earlier %}{{ changes_list(f) }}{% endfor %}
-  {% if latest %}{{ changes_list(latest) }}{% endif %}
-</details>
-{% elif earlier %}
-<details class="card">
-  <summary>{{ parent_name }}'s first message (you already did this)</summary>
-  {% for f in earlier %}{{ changes_list(f) }}{% endfor %}
-</details>
-{% endif %}
-</div>
+  {% if project %}
+  {% call note("Project") %}
+    <p class="ws-value">{{ project.title }} · Project: {{ project_name }} · Milestone {{ exercise.milestone }} of {{ milestones|length }}</p>
+    <ol class="step-boxes" aria-label="Milestones of the project">
+      {% for text in milestones %}
+      <li class="{% if loop.index == exercise.milestone %}now{% elif loop.index < exercise.milestone %}done{% endif %}">
+        {{ icon("flag") }}Milestone {{ loop.index }}{% if loop.index == exercise.milestone %} (now){% elif loop.index < exercise.milestone %} (done){% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    <p>A project takes several days. Today you do milestone {{ exercise.milestone }}: {{ milestones[exercise.milestone - 1] }}</p>
+  {% endcall %}
+  {% endif %}
+</article>
 
-<div class="answer">
+<div class="code-desk">
 {% if editing and earlier_version %}
 <details class="card">
   <summary>{{ earlier_version[0] }}: your finished program (to read, not to change)</summary>
@@ -178,57 +183,70 @@
 </details>
 {% endif %}
 
-{% if exercise.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
+{% if editing %}
+{% if exercise.status == Status.FEEDBACK_SENT %}
 <section class="card">
-  {% if exercise.status == Status.ASSIGNED %}
-    <h2>Your code</h2>
-  {% else %}
-    <h2>The code you sent</h2>
-    <p class="small">The line numbers help you find the lines in the message.</p>
-    {{ numbered(last_code) }}
-    {% if final %}
-      <h2>Send your final code</h2>
-      <p>Make the changes above. Then send your code. After this, the exercise is finished. {{ parent_name }} will not send more changes.</p>
-    {% else %}
-      <h2>Send your new code</h2>
-      <p>Make the changes above. Then send your code again.</p>
-    {% endif %}
-  {% endif %}
-  <form method="post" action="/kid/exercise/{{ exercise.id }}/submit" enctype="multipart/form-data">
-    <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <label for="code"{% if exercise.status == Status.ASSIGNED %} class="visually-hidden"{% endif %}>Your code</label>
-    <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
-    <p class="small"><a href="/kid/words" target="_blank" rel="noopener">Words I know (opens in a new tab)</a></p>
+  <h2>The code you sent</h2>
+  <p class="small">The line numbers help you find the lines in the message.</p>
+  {{ numbered(last_code) }}
+</section>
+{% endif %}
+<form method="post" action="/kid/exercise/{{ exercise.id }}/submit" enctype="multipart/form-data" class="code-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {# The Run button (in the console below, shown only with JavaScript) sits in this head. #}
+  <div class="panel code-panel">
+    <h2 class="panel-head" id="your-code"><label for="code">Your code</label></h2>
     {# Round 1 starts from the given program; later rounds from the code he sent. #}
     <textarea id="code" name="code" rows="16" spellcheck="false" autocapitalize="none"
               data-draft="exercise-{{ exercise.id }}-{{ exercise.round }}" aria-describedby="code-hint">{{ code or (exercise.code if exercise.status == Status.ASSIGNED else last_code) }}</textarea>
+    <div class="panel-foot">
+      <p class="small" id="code-hint">To indent a line, type 4 spaces.</p>
+      <p class="small"><a href="/kid/words" target="_blank" rel="noopener">Words I know (opens in a new tab)</a></p>
+    </div>
+  </div>
 {{ run_console() }}
-    <details class="file-instead">
-      <summary>Send a .py file instead</summary>
-      <label for="file">Choose your .py file</label>
-      <p class="small" id="file-hint">If you choose a file, {{ parent_name }} gets the file. The box is not sent.</p>
-      <input id="file" name="file" type="file" accept=".py,text/x-python" aria-describedby="file-hint">
-    </details>
-    {% if exercise.status == Status.ASSIGNED %}
-    <p class="small">You will send your code up to 3 times. After the first 2 times, {{ parent_name }} sends you changes.</p>
-    {% endif %}
-    {% if problem %}<p class="notice problem" role="alert">{{ problem }}</p>{% endif %}
-    <button type="submit" class="primary" data-sending="Sending…">{% if final %}Send my final code{% else %}Send my code{% endif %}</button>
-  </form>
-</section>
-{% elif exercise.status != Status.DONE %}
-  <p class="card status">{{ waiting_text }}</p>
-  {% if last_code %}
-  <details class="card">
-    <summary>The code you sent</summary>
-    {{ numbered(last_code) }}
+  <details class="file-instead">
+    <summary>Send a .py file instead</summary>
+    <label for="file">Choose your .py file</label>
+    <p class="small" id="file-hint">If you choose a file, {{ parent_name }} gets the file. The box is not sent.</p>
+    <input id="file" name="file" type="file" accept=".py,text/x-python" aria-describedby="file-hint">
   </details>
-  {% endif %}
+  {% if problem %}<p class="notice problem" role="alert">{{ problem }}</p>{% endif %}
+  <div class="send-bar">
+    <div class="send-text">
+    {% if exercise.status == Status.FEEDBACK_SENT %}
+      {% if final %}
+      <h2>Send your final code</h2>
+      <p>Make the changes above. Then send your code. After this, the exercise is finished. {{ parent_name }} will not send more changes.</p>
+      {% else %}
+      <h2>Send your new code</h2>
+      <p>Make the changes above. Then send your code again.</p>
+      {% endif %}
+    {% else %}
+      <p>{{ {"fix": "Send when you think it is fixed.", "modify": "Send when you think your change works.",
+             "make": "Send when you think your program works."}[exercise.kind] }}
+        {{ parent_name }} reads it later; there is no hurry.</p>
+    {% endif %}
+    </div>
+    <button type="submit" class="primary" data-sending="Sending…">{{ icon("envelope") }}{% if final %}Send my final code{% else %}Send to {{ parent_name }}{% endif %}</button>
+  </div>
+</form>
+{% elif exercise.status == Status.DONE %}
+<div class="card done-note">
+  <p><strong>This exercise is finished.</strong> Well done.</p>
+  <a class="button primary" href="/kid">Back to Today</a>
+</div>
+{% else %}
+<p class="card status">{{ waiting_text }}</p>
+{% if last_code %}
+<details class="card">
+  <summary>The code you sent</summary>
+  {{ numbered(last_code) }}
+</details>
+{% endif %}
 {% endif %}
 </div>
 </div>
-
-<p><a class="button" href="/kid">Back to Today</a></p>
 {% endif %}
 
 {% if editing or run_predict %}

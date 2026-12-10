@@ -1,16 +1,9 @@
 {# Predict and Order the lines: answered on the page, as a printed worksheet. A ruled head
    (what, where on the path, the steps of the skill), numbered parts, and a margin for notes
    beside each part (under it on a narrow screen). Included by kid/exercise.html. #}
-{% from "_macros.html" import numbered, trace_table, run_console, icon, kind_icon %}
+{% from "_macros.html" import numbered, trace_table, run_console, icon, kind_icon, note %}
 
 {% macro letter(i) %}{{ "ABCDEFGHIJKL"[i] }}{% endmacro %}
-
-{% macro note(label) -%}
-<aside class="ws-margin">
-  <p class="ws-label">{{ label }}</p>
-  {{ caller() }}
-</aside>
-{%- endmacro %}
 
 {% macro part_title(id, n, text) -%}
 <h2 id="{{ id }}"><span class="ws-number">{{ n }}.</span>{{ text }}</h2>
@@ -112,7 +105,7 @@
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <label for="prediction">What will it print? Write each line the program prints, in order</label>
       <div class="screen">
-        <p class="screen-bar" aria-hidden="true">{{ icon("play") }}Screen</p>
+        <p class="screen-bar" aria-hidden="true">{{ icon("screen") }}Screen</p>
         <textarea id="prediction" name="prediction" rows="6" spellcheck="false" autocapitalize="none"></textarea>
       </div>
       <p class="ws-actions"><button type="submit" class="primary" data-sending="Sending…">Show me what Python prints</button></p>

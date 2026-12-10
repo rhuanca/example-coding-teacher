@@ -383,12 +383,7 @@ def create_app(
             words=kid_words(exercise.skill_id),
             earlier_version=(service.earlier_version(conn, ladder, exercise.project_level)
                              if exercise.project_level else None),
-            today=service.local_today(),  # the date on the worksheet
             task=visuals.task_parts(exercise.body_md),
-            # Not on Order the lines (it would give the order away), Make (no program) or
-            # Predict (its worksheet shows the program and, after he answers, the values).
-            boxes=(visuals.variable_boxes(exercise.code)
-                   if exercise.kind in ("fix", "modify") else []),
         )
 
     @app.get("/kid/exercise/{exercise_id}")

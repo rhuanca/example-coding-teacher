@@ -7,11 +7,9 @@ can show calmly. Anything that does not fit becomes None: no picture is better
 than a wrong one.
 
 The task text is cut into parts too (task_parts), so the page can show its
-numbered steps as cards instead of lines of text, and the first value of each
-variable of a program is read without running it (variable_boxes).
+numbered steps as a list instead of lines of text.
 """
 
-import ast
 import re
 from dataclasses import dataclass, field
 
@@ -105,19 +103,11 @@ def _block(value) -> str:
     return "\n".join(lines[:MAX_BEFORE_AFTER_LINES])
 
 
-# The task as numbered step cards. The generator writes a task as: what to make,
+# The task as a numbered list of steps. The generator writes a task as: what to make,
 # then "1." steps (one action each, starting with a verb), with "Help:" lines and
 # 4-space lines (code or output) under a step, then maybe "When it works..." lines.
 
 _STEP = re.compile(r"(\d+)\.\s+(\S.*)")
-VERB_ICONS = {
-    "read": "eye", "look": "eye",
-    "write": "pencil", "make": "pencil", "add": "pencil", "type": "pencil",
-    "run": "play", "press": "play",
-    "compare": "compare", "check": "compare",
-    "change": "wrench", "fix": "wrench", "remove": "wrench", "move": "wrench",
-    "send": "envelope",
-}
 
 
 @dataclass(frozen=True)
@@ -130,7 +120,6 @@ class TaskItem:
 class TaskStep:
     number: int
     text: str
-    icon: str | None
     items: list[TaskItem] = field(default_factory=list)
 
 
@@ -161,7 +150,7 @@ def task_parts(body: str) -> TaskParts | None:
             continue
         step = _STEP.fullmatch(line)
         if step:
-            parts.steps.append(TaskStep(int(step[1]), step[2], step_icon(step[2])))
+            parts.steps.append(TaskStep(int(step[1]), step[2]))
             continue
         item = _task_item(line)
         if not parts.steps:
@@ -181,71 +170,9 @@ def _add(items: list[TaskItem], item: TaskItem) -> None:
         items.append(item)
 
 
-def step_icon(text: str) -> str | None:
-    """The icon of a step's first verb; "Under Step 2: make ..." looks after the colon."""
-    if text.lower().startswith("under ") and ":" in text:
-        text = text.split(":", 1)[1]
-    words = re.findall(r"[A-Za-z]+", text)
-    return VERB_ICONS.get(words[0].lower()) if words else None
-
-
 def _task_item(line: str) -> TaskItem:
     if line.strip().startswith("Help:"):
         return TaskItem("help", line.strip()[len("Help:"):].strip())
     if line.startswith("    "):
         return TaskItem("code", line[4:])
     return TaskItem("text", line)
-
-
-# Variables as labelled boxes: the value each name gets first, read from the
-# program's text with ast. Nothing is run.
-
-MAX_BOXES = 8
-MAX_BOX_VALUE = 20
-_PLAIN = (int, float, str, bool)
-
-
-def variable_boxes(code: str) -> list[tuple[str, str]]:
-    """(name, value as Python writes it) for each top-level `name = <plain value>`,
-    in order, with the first value of each name. A name whose first value is not a
-    plain value (input(), a sum, an f-string) gets no box: its start is not known
-    without running the program. Broken code gives no boxes."""
-    try:
-        tree = ast.parse(code)
-    except (SyntaxError, ValueError):
-        return []
-    boxes, seen = [], set()
-    for node in tree.body:
-        if not (isinstance(node, ast.Assign) and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)):
-            continue
-        name = node.targets[0].id
-        if name in seen:
-            continue
-        seen.add(name)
-        text = _value_text(node.value)
-        if text is not None and len(text) <= MAX_BOX_VALUE:
-            boxes.append((name, text))
-    return boxes[:MAX_BOXES]
-
-
-def _value_text(node: ast.expr) -> str | None:
-    try:
-        value = ast.literal_eval(node)
-    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
-        return None
-    if isinstance(value, _PLAIN):
-        return _plain_text(value)
-    if isinstance(value, (list, tuple)) and all(isinstance(v, _PLAIN) for v in value):
-        inner = ", ".join(_plain_text(v) for v in value)
-        if isinstance(value, list):
-            return f"[{inner}]"
-        return f"({inner},)" if len(value) == 1 else f"({inner})"
-    return None
-
-
-def _plain_text(value) -> str:
-    """As he writes it: strings in double quotes when they have none inside."""
-    if isinstance(value, str) and '"' not in value and "\\" not in value and value.isprintable():
-        return f'"{value}"'
-    return repr(value)

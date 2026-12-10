@@ -67,8 +67,7 @@ caption h2 { display: inline; margin-right: 0.75rem; }
 
 .task { white-space: pre-wrap; }
 .task-line { margin: 0; padding-left: 1.6em; text-indent: -1.6em; }
-.task-code { margin: 0.2rem 0 0.2rem 1.6em; padding: 0.2rem 0.6rem; background: var(--soft); }
-.task-text .gap { height: 0.8rem; }
+.task-code { margin: 0.2rem 0; padding: 0.2rem 0.6rem; background: var(--soft); }
 
 .message .change { border-left: 4px solid var(--accent); padding-left: 1rem; margin: 0 0 1rem; }
 .change-number { font-weight: 600; margin: 0; color: var(--accent); }
@@ -91,6 +90,8 @@ button, .button {
   background: var(--card); color: var(--accent);
 }
 button.primary, .button.primary { background: var(--accent); color: var(--accent-text); }
+/* The one filled button of an exercise page: big and bold. */
+:is(.ws-sheet, .code-desk) .primary { margin: 0; padding: 0.9rem 2rem; font-weight: 700; }
 button:disabled { opacity: 0.7; cursor: default; }
 button.quiet { border-color: var(--field); color: var(--muted); padding: 0.3rem 0.9rem; margin: 0; font-size: 1rem; }
 button:focus-visible, .button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
@@ -132,7 +133,6 @@ body.kid h3 { font-size: 1.3rem; }
 body.kid code, body.kid pre, body.kid .CodeMirror { font-family: var(--mono); }
 body.kid pre.code, body.kid pre.console, body.kid .CodeMirror { font-size: 1.15rem; }
 body.kid .card { border-radius: 0.25rem; box-shadow: var(--paper-shadow); }
-body.kid .sheet .card { box-shadow: none; } /* parts of one sheet, not sheets of their own */
 
 /* The strip spans the window; its content lines up with the page below. */
 body.kid .book-cover {
@@ -186,7 +186,6 @@ fieldset.choice label { font-weight: normal; }
 fieldset.choice input { width: auto; margin-right: 0.5rem; }
 
 /* Kid: where on the path, Predict, Order the lines */
-.path-step .where { font-weight: 600; margin: 0 0 0.5rem; }
 ol.step-boxes { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; padding: 0; margin: 0 0 0.75rem; }
 ol.step-boxes li { border: 2px solid var(--field); border-radius: 0.5rem; padding: 0.3rem 0.7rem; }
 ol.step-boxes li.done { border-color: var(--accent); }
@@ -246,16 +245,12 @@ ul.made > li:first-child { border-top: 0; }
 .ide-buttons { display: flex; gap: 0.75rem; margin: 0.75rem 0 0.25rem; }
 .ide-status { margin: 0.25rem 0; color: var(--muted); }
 pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem; min-height: 6rem; max-height: 24rem; overflow: auto; font-size: 1rem; white-space: pre-wrap; margin: 0.5rem 0; }
-.console-answer { font-weight: 600; }
 .console-error { font-weight: 600; }
 .console-hint { color: var(--muted); }
 .console-input[hidden] { display: none; }
 .console-input { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .console-input input { flex: 1 1 12rem; }
 
-/* Kid: the exercise page as a worksheet, his answer beside it on a wide screen. */
-.worksheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-@media (min-width: 64rem) { .worksheet { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .sheet {
   position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 0.25rem;
   box-shadow: var(--paper-shadow); padding: 1.25rem 1.25rem 1.5rem 2.75rem;
@@ -263,53 +258,12 @@ pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius:
 .sheet::before { /* the margin line of a school sheet, in soft blue */
   content: ""; position: absolute; top: 0; bottom: 0; left: 1.75rem; border-left: 2px solid #a9bfd1;
 }
-.sheet-head {
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem;
-  margin: 0 0 1rem; padding-bottom: 0.4rem; border-bottom: 2px solid var(--accent);
-  color: var(--accent); font-weight: 600;
-}
-.sheet .card { background: none; border: 0; border-radius: 0; padding: 1rem 0 0; margin: 1rem 0 0; border-top: 1px solid var(--line); }
-.sheet .sheet-head + .card { border-top: 0; padding-top: 0; margin-top: 0; }
-/* On the sheet a long code line wraps: he sees all of it, the line number shows where it starts. */
-.sheet pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
 details.file-instead { margin-top: 1rem; }
 /* Read by screen readers, not shown (the heading above says the same). */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 30rem) {
   .sheet { padding-left: 1.75rem; }
   .sheet::before { left: 1rem; }
-}
-
-/* The task's numbered steps as cards, in a row that wraps. The number is big, the icon
-   shows the action, the sentence says it. */
-ol.task-steps {
-  list-style: none; margin: 1rem 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.75rem;
-}
-li.task-step { border: 1px solid var(--field); border-radius: 0.6rem; padding: 0.6rem 0.8rem 0.8rem; background: var(--card); min-width: 0; }
-.step-head { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.35rem; color: var(--accent); }
-.step-number {
-  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem;
-  border-radius: 50%; background: var(--soft); font-weight: 700;
-}
-.step-head svg.icon { width: 1.6rem; height: 1.6rem; }
-.step-text { margin: 0; }
-.task-para { margin: 0 0 0.4rem; }
-.task-step .task-code, .task-help .task-code { margin-left: 0; }
-.task-help { background: var(--soft); border-radius: 0.5rem; padding: 0.4rem 0.6rem; margin: 0.5rem 0 0; font-size: 1rem; }
-.task-help svg.icon { color: var(--accent); }
-
-/* Variables as labelled boxes: the name on a tab, the value inside. */
-ul.var-boxes { list-style: none; display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0.25rem 0 1rem; padding: 0; }
-li.var-box { display: inline-flex; flex-direction: column; min-width: 5rem; max-width: 100%; }
-.var-name {
-  align-self: flex-start; background: var(--soft); color: var(--accent); font-weight: 600; font-size: 0.95rem;
-  border: 1px solid var(--field); border-bottom: 0; border-radius: 0.4rem 0.4rem 0 0; padding: 0 0.6rem;
-  font-family: var(--mono);
-}
-.var-value {
-  border: 2px solid var(--field); border-radius: 0 0.4rem 0.4rem 0.4rem; padding: 0.35rem 0.8rem;
-  background: var(--card); font-size: 1.1rem; text-align: center; overflow-wrap: anywhere;
 }
 
 /* What a program shows, framed as a screen: a bar that says Screen, a calm light inside. */
@@ -446,9 +400,10 @@ button.link {
 body.kid .ws-head h1 { font-size: 1.5rem; margin: 0.1rem 0 0; overflow-wrap: anywhere; }
 .ws-value { margin: 0 0 0.25rem; font-weight: 700; }
 .ws-head ol.step-boxes { margin: 0.35rem 0 0; }
-.ws-head ol.step-boxes li { border-radius: 0.25rem; border-width: 1px; border-color: #9aa9b5; font-size: 1rem; }
-.ws-head ol.step-boxes li.now { border: 2px solid var(--text); background: #eef2f5; font-weight: 700; }
-.ws-head ol.step-boxes li.done { border-color: var(--accent); }
+/* The steps of a skill on a worksheet: ruled boxes, the one he does now framed in black. */
+.ws-sheet ol.step-boxes li { border-radius: 0.25rem; border-width: 1px; border-color: #9aa9b5; font-size: 1rem; }
+.ws-sheet ol.step-boxes li.now { border: 2px solid var(--text); background: #eef2f5; font-weight: 700; }
+.ws-sheet ol.step-boxes li.done { border-color: var(--accent); }
 .ws-practise { grid-column: 1 / -1; margin: 0; padding: 0.75rem 1.1rem; border-top: 1px solid #9aa9b5; }
 .ws-task { margin: 1.75rem 0 0; }
 .ws-task p, .ws-task ol { margin: 0 0 0.5rem; }
@@ -469,7 +424,7 @@ body.kid .ws-head h1 { font-size: 1.5rem; margin: 0.1rem 0 0; overflow-wrap: any
 .ws-margin a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--accent); }
 .ws-margin details { margin-top: 0.5rem; }
 .ws-margin pre.code { font-size: 1rem; }
-.ws-actions { margin: 0; }
+.ws-actions { margin: 1rem 0 0; }
 /* The tables of a worksheet: ruled, a grey head row, written words in every cell. */
 .ws-part table { font-size: inherit; border: 2px solid var(--text); }
 .ws-part table th, .ws-part table td { padding: 0.7rem 0.75rem; border: 0; border-bottom: 1px solid #9aa9b5; border-left: 1px solid #9aa9b5; vertical-align: top; }
@@ -491,7 +446,6 @@ table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px
   margin-top: 2.5rem; padding-top: 1.5rem; border-top: 2px solid var(--text);
 }
 .ws-end p { margin: 0; }
-.ws-end .button { margin: 0; min-height: 3.5rem; display: inline-flex; align-items: center; padding: 0.6rem 2rem; font-weight: 700; white-space: nowrap; }
 @media (max-width: 64rem) {
   .ws-row { grid-template-columns: minmax(0, 1fr); }
   .ws-margin { margin-top: 1.25rem; }
@@ -510,3 +464,74 @@ table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px
   .ws-part table caption { margin-left: 0; }
   .ws-number { width: 2rem; }
 }
+
+/* Kid: Fix the bug, Change it, Make it (kid/exercise.html). The worksheet on the left (the head
+   box, the task, the steps as a numbered list, notes), his desk on the right: his code with the
+   Run button in its head, the screen, and the bar with the send button. One column on a narrow
+   screen, in reading order. */
+.code-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: start; }
+@media (min-width: 64rem) { .code-book { grid-template-columns: 28.75rem minmax(0, 1fr); } }
+@media (min-width: 48rem) { .code-sheet { padding: 2rem 2rem 2.25rem; } }
+.code-sheet .ws-head { display: block; }
+.code-part h2 { font-size: 1.3rem; margin: 1.5rem 0 0.4rem; }
+.code-part p { margin: 0 0 0.5rem; }
+.code-sheet pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+ol.ws-steps { list-style: none; margin: 0.5rem 0; padding: 0; border-top: 1px solid #c9d3db; }
+ol.ws-steps > li {
+  display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: baseline;
+  padding: 0.75rem 0; border-bottom: 1px solid #c9d3db;
+}
+ol.ws-steps .ws-number { font-weight: 700; font-size: 1.3rem; }
+ol.ws-steps p { margin: 0; }
+.code-sheet .ws-margin { margin-top: 1.75rem; }
+body.kid .code-sheet .card { box-shadow: none; margin: 1.75rem 0 0; }
+
+.code-desk { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+.code-desk .card { margin: 0; }
+.code-form { position: relative; display: flex; flex-direction: column; gap: 1.5rem; }
+/* The code and the screen are framed panels with a grey head. */
+.panel, .code-desk .screen { margin: 0; background: var(--card); border: 2px solid var(--text); border-radius: 0.25rem; overflow: hidden; }
+.panel-head, .code-desk .screen-bar {
+  display: flex; align-items: center; min-height: 4rem; margin: 0; padding: 0.5rem 1rem;
+  background: #eef2f5; color: var(--text); border-bottom: 2px solid var(--text); font-size: 1.3rem; font-weight: 700;
+}
+.panel-head label { margin: 0; }
+.code-panel textarea, .code-panel .CodeMirror { border: 0; border-radius: 0; background: transparent; }
+.code-panel .CodeMirror-gutters { background: #f6f4ee; border-right: 2px solid #a9bfd1; }
+.code-panel .draft-note { margin: 0; padding: 0.5rem 1rem 0; }
+.panel-foot { padding: 0.5rem 1rem; border-top: 1px solid var(--line); }
+.panel-foot p { margin: 0; }
+.panel-foot a { color: var(--accent); }
+.code-panel .CodeMirror { line-height: 1.8; }
+.code-panel .CodeMirror-lines { padding: 0.6rem 0; }
+.code-panel .CodeMirror-linenumber { padding: 0 0.6rem 0 0.9rem; }
+.code-panel .CodeMirror pre.CodeMirror-line { padding-left: 0.9rem; }
+/* Run (and Stop) sit in the head of "Your code": the form is the frame they are placed in. */
+.code-form .ide-buttons { position: absolute; top: 0; right: 0; margin: 0; padding: 0.6rem 0.9rem; gap: 0.5rem; }
+.code-form .ide-buttons button { display: inline-flex; align-items: center; min-height: 2.75rem; margin: 0; padding: 0.3rem 1rem; font-weight: 700; }
+.code-form .ide-status { margin: 0 0 0.5rem; }
+/* On a narrow screen Run and Stop go on a second line of the head, under "Your code". */
+@media (max-width: 30rem) {
+  .code-form:has(.ide:not([hidden])) .panel-head { align-items: flex-start; padding-bottom: 3.9rem; }
+  .code-form .ide-buttons { top: 3rem; left: 0; right: auto; padding: 0 1rem; }
+}
+.code-desk pre.console { padding: 1rem 1.25rem; min-height: 8rem; }
+/* What he typed for input(): in a box, with the words "you typed" beside it. */
+.screen .console-answer {
+  position: relative; display: inline-block; max-width: calc(100% - 7rem); min-width: 5rem; min-height: 1.6em;
+  margin: 0.2rem 7rem 0.2rem 0; padding: 0 0.6rem; overflow-wrap: anywhere;
+  border: 2px solid var(--accent); border-radius: 0.25rem; background: #fff;
+}
+.screen .console-answer::after {
+  content: "you typed"; position: absolute; left: calc(100% + 0.6rem); top: 50%; transform: translateY(-50%);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 0.9rem; color: var(--muted); white-space: nowrap;
+}
+.code-desk .screen .console-input { padding: 0 1.25rem 1rem; }
+.code-desk details.file-instead { margin: 0; }
+.code-desk .notice { margin: 0; }
+.send-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem 1.5rem; }
+.send-text { flex: 1 1 16rem; color: var(--muted); }
+.send-text h2 { font-size: 1.3rem; color: var(--text); margin: 0 0 0.25rem; }
+.send-text p { margin: 0; }
+.done-note { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem 1.5rem; }
+.done-note p { margin: 0; }

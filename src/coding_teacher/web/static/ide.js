@@ -108,7 +108,8 @@
   function sendAnswer() {
     if (waitingId === null) return;
     const answer = askBox.value;
-    show(answer + "\n", "console-answer");
+    show(answer, "console-answer");  // his answer alone, so the page can frame it
+    show("\n");
     window.syncMessage.writeMessage(channel, answer, waitingId);
     waitingId = null;
     askBox.value = "";

@@ -1,13 +1,14 @@
 """The kid's pages: icons (static/icons.svg) beside the words they stand for."""
 
+import asyncio
 import json
 import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from coding_teacher import curriculum, service, visuals
-from tests.support import LADDER
+from coding_teacher import curriculum, service
+from tests.support import LADDER, FakeReviewer
 from tests.test_web import WebTestCase
 
 WEB = Path(curriculum.__file__).parent / "web"
@@ -70,28 +71,13 @@ class StepIconsTest(WebTestCase):
 
 
 def columns(page: str) -> tuple[str, str]:
-    """(the worksheet, his answer) of an exercise page."""
-    sheet = page[page.index('<div class="sheet">'):page.index('<div class="answer">')]
-    answer = page[page.index('<div class="answer">'):page.index("Back to Today")]
+    """(the worksheet, his desk) of a code exercise page."""
+    sheet = page[page.index('<article class="ws-sheet code-sheet">'):page.index('<div class="code-desk">')]
+    answer = page[page.index('<div class="code-desk">'):page.index("</main>")]
     return sheet, answer
 
 
 class WorksheetTest(WebTestCase):
-    def test_the_task_is_on_the_sheet_and_his_code_beside_it(self):
-        kid = self.login("kid")
-        ex = service.create_exercise(self.conn, "T", "Add a line.", skill_id="elif", kind="fix",
-                                     code="total = 0")
-        page = kid.get(f"/kid/exercise/{ex}").text
-        self.assertIn('<main class="wide">', page)
-        sheet, answer = columns(page)
-        today = service.local_today()
-        self.assertIn(f"<span>Worksheet</span> <span>{today:%A} {today.day} {today:%B}</span>", sheet)
-        self.assertIn("Your task", sheet)
-        self.assertIn("Add a line.", sheet)
-        self.assertNotIn('name="code"', sheet)
-        self.assertIn('<textarea id="code" name="code"', answer)
-        self.assertIn("Send my code", answer)
-
     def test_one_program_to_change_not_two_side_by_side(self):
         kid = self.login("kid")
         ex = service.create_exercise(self.conn, "T", "Fix it.", skill_id="elif", kind="fix",
@@ -103,31 +89,6 @@ class WorksheetTest(WebTestCase):
         self.assertIn("total = 0", closed)
         self.assertNotIn("total = 0", sheet.replace(closed, ""))
 
-    def test_his_code_comes_first_the_rules_and_the_file_before_send(self):
-        kid = self.login("kid")
-        ex = service.create_exercise(self.conn, "T", "Fix it.", skill_id="elif", kind="fix",
-                                     code="total = 0")
-        _, answer = columns(kid.get(f"/kid/exercise/{ex}").text)
-        self.assertLess(answer.index("<h2>Your code</h2>"), answer.index("<textarea"))
-        self.assertIn('<label for="code" class="visually-hidden">Your code</label>', answer)
-        order = [answer.index(s) for s in ('class="ide"', '<details class="file-instead">',
-                                           "up to 3 times", "Send my code")]
-        self.assertEqual(order, sorted(order))
-        self.assertNotIn("<details class=\"file-instead\" open", answer, "closed until he opens it")
-
-    def test_the_steps_are_cards_with_a_number_and_a_picture(self):
-        kid = self.login("kid")
-        body = "Fix the sum.\n1. Read the program.\n    total = 0\n2. Run it.\n    Help: look at total."
-        ex = service.create_exercise(self.conn, "T", body, skill_id="elif", kind="fix", code="x = 1")
-        sheet, _ = columns(kid.get(f"/kid/exercise/{ex}").text)
-        steps = sheet[sheet.index('<ol class="task-steps">'):sheet.index("</ol>", sheet.index("task-steps"))]
-        self.assertEqual(steps.count('<li class="task-step">'), 2)
-        self.assertEqual(icons_on(steps), ["eye", "play", "bulb"])
-        self.assertIn('<span class="step-number">1</span>', steps)
-        self.assertIn('<pre class="code task-code">total = 0</pre>', steps)
-        self.assertIn("<strong>Help:</strong> look at total.", steps)
-        self.assertIn('<p class="task-para">Fix the sum.</p>', sheet)
-
     def test_a_task_without_numbered_steps_reads_as_before(self):
         kid = self.login("kid")
         ex = service.create_exercise(self.conn, "T", "Step 6: write it.\n    a. An if.",
@@ -136,31 +97,6 @@ class WorksheetTest(WebTestCase):
         self.assertNotIn("task-steps", sheet)
         self.assertIn('<p class="task-line">Step 6: write it.</p>', sheet)
         self.assertIn('<pre class="code task-code">a. An if.</pre>', sheet)
-
-    def test_variables_as_boxes_beside_the_program(self):
-        kid = self.login("kid")
-        code = 'cars = 6\nname = "Oslo"\nprint(f"{name} {cars}")'
-        for kind in ("fix", "modify"):
-            with self.subTest(kind=kind):
-                ex = service.create_exercise(self.conn, "T", "Do it.", skill_id="elif", kind=kind,
-                                             code=code, answer="Oslo 6")
-                sheet, _ = columns(kid.get(f"/kid/exercise/{ex}").text)
-                self.assertIn("At the start:", sheet)
-                self.assertIn('<li class="var-box"><span class="var-name">cars</span>'
-                              '<span class="visually-hidden"> holds </span>'
-                              '<code class="var-value">6</code></li>', sheet)
-                self.assertIn('<code class="var-value">&#34;Oslo&#34;</code>', sheet)
-
-    def test_no_boxes_where_they_would_give_away_or_have_nothing_to_show(self):
-        kid = self.login("kid")
-        for kind in ("parsons", "make"):
-            with self.subTest(kind=kind):
-                ex = service.create_exercise(self.conn, "T", "Do it.", skill_id="elif", kind=kind,
-                                             code="cars = 6\nprint(cars)", answer="6")
-                self.assertNotIn("var-box", kid.get(f"/kid/exercise/{ex}").text)
-        ex = service.create_exercise(self.conn, "T", "Do it.", skill_id="elif", kind="fix",
-                                     code="print(int(input()))")
-        self.assertNotIn("At the start:", kid.get(f"/kid/exercise/{ex}").text, "no box, no label")
 
     def test_what_the_program_shows_is_framed_as_a_screen(self):
         kid = self.login("kid")
@@ -171,9 +107,6 @@ class WorksheetTest(WebTestCase):
         self.assertIn("Screen</p>", screen)
         self.assertLess(screen.index('<pre class="console"'), screen.index('class="console-input"'),
                         "his input() answers are on the screen too")
-
-    def test_every_step_picture_is_drawn(self):
-        self.assertLessEqual(set(visuals.VERB_ICONS.values()), sprite_ids())
 
     def test_other_pages_keep_the_narrow_column(self):
         self.assertIn('<main class="">', self.login("kid").get("/kid/path").text)
@@ -322,6 +255,99 @@ class OrderWorksheetTest(WebTestCase):
         self.assertEqual(parts(page), ["1. All lines are in the right place"])
         self.assertIn('<a class="button primary" href="/kid">Back to Today</a>',
                       part(page, '<div class="ws-end">', "</div>"))
+
+
+class CodeWorksheetTest(WebTestCase):
+    """Fix the bug, Change it, Make it: the worksheet on the left, his desk (code, screen,
+    send) on the right."""
+
+    BODY = "Fix the sum.\n1. Read the program.\n    total = 0\n2. Run it.\n    Help: look at total."
+
+    def setUp(self):
+        super().setUp()
+        self.kid = self.login("kid")
+
+    def make(self, kind="fix"):
+        return service.create_exercise(self.conn, "The sum", self.BODY, skill_id="elif", kind=kind,
+                                       code="total = 0")
+
+    def page(self, ex):
+        return self.kid.get(f"/kid/exercise/{ex}").text
+
+    def send(self, ex, review=True):
+        """He sends his code; with `review`, Dad answers with a message."""
+        service.kid_submit(self.conn, ex, "total = 1", None)
+        if review:
+            asyncio.run(service.run_review(self.conn, FakeReviewer(), ex, "m", 50, LADDER))
+            service.send_feedback(self.conn, ex, ["Rename it.", "Print it."])
+
+    def test_the_sheet_the_head_the_task_the_steps_and_the_help_under_them(self):
+        page = self.page(self.make())
+        self.assertIn('<main class="wide">', page)
+        self.assertLess(page.index("Back to Today</a>"), page.index('<article class="ws-sheet'),
+                        "the way back is above the sheet")
+        head = part(page, '<div class="ws-head">', "</div>")
+        self.assertIn("Worksheet · Fix the bug", head)
+        self.assertIn("<h1>The sum</h1>", head)
+        self.assertEqual(page.count("<h1"), 1)
+        sheet, desk = columns(page)
+        self.assertNotIn('name="code"', sheet)
+        self.assertIn('<textarea id="code" name="code"', desk)
+        self.assertIn("Fix the sum.", part(sheet, "The task</h2>", "</section>"))
+        steps = part(sheet, "Steps</h2>", "</ol>")
+        self.assertEqual(steps.count("<li>"), 2)
+        self.assertLess(steps.index("1."), steps.index("Read the program."))
+        self.assertLess(steps.index("total = 0"), steps.index("2."), "a step's code stays with it")
+        self.assertNotIn("look at total", steps)
+        self.assertEqual(icons_on(steps), [], "a plain list: no pictures, no tick boxes")
+        help_note = part(sheet, '<p class="ws-label">Help</p>', "</aside>")
+        self.assertIn("<p>look at total.</p>", help_note)
+        self.assertLess(sheet.index("</ol>"), sheet.index('<p class="ws-label">Help</p>'))
+
+    def test_the_desk_his_code_with_run_then_the_screen_then_send(self):
+        _, desk = columns(self.page(self.make()))
+        form = part(desk, "<form", "</form>")
+        order = [form.index(s) for s in ('<label for="code">Your code</label>', '<textarea id="code"',
+                                         '<button type="button" class="run">', '<div class="screen">',
+                                         '<details class="file-instead">', '<div class="send-bar">')]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn('<details class="file-instead" open', form, "closed until he opens it")
+        bar = part(form, '<div class="send-bar">', "</button>")
+        self.assertIn('<button type="submit" class="primary"', bar)
+        self.assertTrue(bar.endswith("Send to Dad"))
+        self.assertEqual(desk.count('class="primary"'), 1)
+
+    def test_the_sending_note_says_how_many_times_he_sent(self):
+        ex = self.make()
+
+        def note():
+            return " ".join(part(self.page(ex), '<p class="ws-label">Sending</p>', "</aside>").split())
+
+        self.assertIn("You can send 3 times.", note())
+        self.assertIn("The third time is final.", note())
+        self.assertIn("You have not sent yet.", note())
+        self.send(ex)
+        self.assertIn("You sent 1 time. You can send 2 more times.", note())
+        self.send(ex)
+        self.assertIn("You sent 2 times. The next time is the final one.", note())
+        self.assertIn("Send my final code</button>", self.page(ex))
+
+    def test_waiting_and_finished_are_written_on_the_desk(self):
+        ex = self.make()
+        self.send(ex, review=False)
+        sheet, desk = columns(self.page(ex))
+        self.assertIn("You sent 1 time.", sheet)
+        self.assertIn('<p class="card status">Dad will look at your code', desk)
+        self.assertIn("<summary>The code you sent</summary>", desk)
+        self.assertNotIn("<form", desk)
+        self.conn.execute("UPDATE exercises SET status = 'done' WHERE id = ?", (ex,))
+        self.conn.commit()
+        page = self.page(ex)
+        sheet, desk = columns(page)
+        self.assertNotIn("Sending", sheet)
+        self.assertIn("<strong>This exercise is finished.</strong> Well done.", desk)
+        self.assertIn('<a class="button primary" href="/kid">Back to Today</a>', desk)
+        self.assertEqual(page.count('class="button primary"') + page.count('class="primary"'), 1)
 
 
 class TodayTimetableTest(WebTestCase):

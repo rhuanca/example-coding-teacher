@@ -10,6 +10,14 @@
 {{ icon({"predict": "eye", "parsons": "lines", "fix": "wrench", "modify": "change", "make": "pencil"}[kind]) }}
 {%- endmacro %}
 
+{# A note in the margin of a worksheet: a small label, then what the caller writes. #}
+{% macro note(label) -%}
+<aside class="ws-margin">
+  <p class="ws-label">{{ label }}</p>
+  {{ caller() }}
+</aside>
+{%- endmacro %}
+
 {% macro numbered(code, marked=()) -%}
 <pre class="code">{% for line in code.splitlines() %}<span class="{% if loop.index in marked %}hl{% endif %}"><span class="ln">{{ "%3d"|format(loop.index) }}</span> {{ line }}{% if loop.index in marked %}   <span class="look">&larr; look here</span>{% endif %}</span>
 {% endfor %}</pre>
@@ -68,13 +76,13 @@
 {% macro run_console() -%}
     <section class="ide" aria-label="Run your program" hidden>
       <p class="ide-buttons">
-        <button type="button" class="run">Run</button>
+        <button type="button" class="run">{{ icon("play") }}Run</button>
         <button type="button" class="stop">Stop</button>
       </p>
       <p class="ide-status" aria-live="polite"></p>
       {# Framed as a screen: what the program shows, and where he answers input(). #}
       <div class="screen">
-        <p class="screen-bar" aria-hidden="true">{{ icon("play") }}Screen</p>
+        <p class="screen-bar" aria-hidden="true">{{ icon("screen") }}Screen</p>
         <pre class="console" role="log" aria-label="What your program prints"></pre>
         <div class="console-input" hidden>
           <label for="console-answer">Your answer</label>
