@@ -192,6 +192,66 @@ pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius:
 .console-input { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .console-input input { flex: 1 1 12rem; }
 
+/* Kid: the exercise page as a worksheet, his answer beside it on a wide screen. */
+main.wide, body:has(main.wide) .top { max-width: 82rem; }
+.worksheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+@media (min-width: 64rem) { .worksheet { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.sheet {
+  position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 0.25rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); padding: 1.25rem 1.25rem 1.5rem 2.75rem;
+}
+.sheet::before { /* the margin line of a school sheet, in soft blue */
+  content: ""; position: absolute; top: 0; bottom: 0; left: 1.75rem; border-left: 2px solid #bcd5e0;
+}
+.sheet-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem;
+  margin: 0 0 1rem; padding-bottom: 0.4rem; border-bottom: 2px solid var(--accent);
+  color: var(--accent); font-weight: 600;
+}
+.sheet .card { background: none; border: 0; border-radius: 0; padding: 1rem 0 0; margin: 1rem 0 0; border-top: 1px solid var(--line); }
+.sheet .sheet-head + .card { border-top: 0; padding-top: 0; margin-top: 0; }
+/* On the sheet a long code line wraps: he sees all of it, the line number shows where it starts. */
+.sheet pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+details.file-instead { margin-top: 1rem; }
+/* Read by screen readers, not shown (the heading above says the same). */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 30rem) {
+  .sheet { padding-left: 1.75rem; }
+  .sheet::before { left: 1rem; }
+}
+
+/* The task's numbered steps as cards, in a row that wraps. The number is big, the icon
+   shows the action, the sentence says it. */
+ol.task-steps {
+  list-style: none; margin: 1rem 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.75rem;
+}
+li.task-step { border: 1px solid var(--field); border-radius: 0.6rem; padding: 0.6rem 0.8rem 0.8rem; background: var(--card); min-width: 0; }
+.step-head { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.35rem; color: var(--accent); }
+.step-number {
+  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem;
+  border-radius: 50%; background: var(--soft); font-weight: 700;
+}
+.step-head svg.icon { width: 1.6rem; height: 1.6rem; }
+.step-text { margin: 0; }
+.task-para { margin: 0 0 0.4rem; }
+.task-step .task-code, .task-help .task-code { margin-left: 0; }
+.task-help { background: var(--soft); border-radius: 0.5rem; padding: 0.4rem 0.6rem; margin: 0.5rem 0 0; font-size: 1rem; }
+.task-help svg.icon { color: var(--accent); }
+
+/* Variables as labelled boxes: the name on a tab, the value inside. */
+ul.var-boxes { list-style: none; display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0.25rem 0 1rem; padding: 0; }
+li.var-box { display: inline-flex; flex-direction: column; min-width: 5rem; max-width: 100%; }
+.var-name {
+  align-self: flex-start; background: var(--soft); color: var(--accent); font-weight: 600; font-size: 0.95rem;
+  border: 1px solid var(--field); border-bottom: 0; border-radius: 0.4rem 0.4rem 0 0; padding: 0 0.6rem;
+  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+}
+.var-value {
+  border: 2px solid var(--field); border-radius: 0 0.4rem 0.4rem 0.4rem; padding: 0.35rem 0.8rem;
+  background: var(--card); font-size: 1.1rem; text-align: center; overflow-wrap: anywhere;
+}
+
 /* Icons (static/icons.svg): line drawings in the text colour, always beside a word. */
 svg.icon { width: 1.25em; height: 1.25em; vertical-align: -0.25em; margin-right: 0.35em; flex: none; }
 ol.step-boxes li { display: inline-flex; align-items: center; }

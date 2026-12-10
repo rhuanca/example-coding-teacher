@@ -22,7 +22,7 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from coding_teacher import curriculum, db, service
+from coding_teacher import curriculum, db, service, visuals
 from coding_teacher.config import Config
 from coding_teacher.core import (
     MAX_ROUNDS,
@@ -381,6 +381,11 @@ def create_app(
             words=kid_words(exercise.skill_id),
             earlier_version=(service.earlier_version(conn, ladder, exercise.project_level)
                              if exercise.project_level else None),
+            today=service.local_today(),  # the date on the worksheet
+            task=visuals.task_parts(exercise.body_md),
+            # Not on Order the lines (it would give the order away) or Make (no program).
+            boxes=(visuals.variable_boxes(exercise.code)
+                   if exercise.kind in ("predict", "fix", "modify") else []),
         )
 
     @app.get("/kid/exercise/{exercise_id}")

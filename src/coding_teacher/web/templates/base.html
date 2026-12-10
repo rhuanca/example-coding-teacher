@@ -33,7 +33,7 @@
       </form>
     {% endif %}
   </header>
-  <main>
+  <main class="{% block page_class %}{% endblock %}">
     <h1>{% block heading %}{% endblock %}</h1>
     {# The notice sits under the title, so the title never moves. #}
     {% if flash %}

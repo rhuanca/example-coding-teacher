@@ -357,7 +357,7 @@ class TaskTextTest(WebTestCase):
     def test_indented_lines_show_as_code(self):
         ex = service.create_exercise(self.conn, "T", "1. Copy this list:\n    nums = [1, 2]\n\nIt prints:\n    3")
         page = self.login("kid").get(f"/kid/exercise/{ex}").text
-        self.assertIn('<p class="task-line">1. Copy this list:</p>', page)
+        self.assertIn('<p class="step-text">Copy this list:</p>', page)
         self.assertIn('<pre class="code task-code">nums = [1, 2]</pre>', page)
         self.assertIn('<pre class="code task-code">3</pre>', page)
 
