@@ -12,17 +12,28 @@
   {%- else %}Project: {{ project_name }}{% endif %}
 {%- endmacro %}
 
-{% block content %}
-{% if current %}
-<p class="where">You are on level {{ number }} of {{ stations | length }}: {{ current.title }}.</p>
-{% else %}
-<p class="where">You finished every level.</p>
-{% endif %}
+{# The title is on the sheet, under a link back to Today (as on an exercise). #}
+{% set back_to_today = true %}
 
-<ol class="line">
+{# My path is the book's table of contents: one line per level with its state in words, the
+   level he is on open with its skills and the steps of the one he does now. #}
+{% block content %}
+<article class="ws-sheet book-sheet">
+<div class="ws-head">
+  <div class="ws-cell">
+    <p class="ws-label">Contents</p>
+    <h1>{{ self.heading() }}</h1>
+  </div>
+  {% if current %}
+  <p class="ws-practise">You are on level {{ number }} of {{ stations | length }}: {{ current.title }}.</p>
+  {% else %}
+  <p class="ws-practise">You finished every level.</p>
+  {% endif %}
+</div>
+
+<ol class="contents">
 {% for level, state in stations %}
   <li class="{{ state }}">
-    <span class="stop" aria-hidden="true"></span>
     <h2 class="station">Level {{ loop.index }} · {{ level.title }} <span class="state">· {{ station_words[state] }}</span></h2>
     {% if state == "now" %}
     <ul class="rows">
@@ -32,7 +43,6 @@
         <span class="note">A project takes several days. You make it one milestone at a time.</span></li>
       {% endif %}
       <li class="row {{ row.state }}">
-        <span class="mark" aria-hidden="true"></span>
         <span class="word">{{ words[row.state] }}</span>
         <span class="what">{{ row_text(row) }}
           {% if row.milestone == 0 and not row.skill %}
@@ -58,7 +68,7 @@
 </ol>
 
 {% if made %}
-<section class="card">
+<section class="book-part">
   <h2>Things I made</h2>
   <ul class="plain made">
   {% for card in made %}
@@ -77,7 +87,7 @@
 </section>
 {% endif %}
 
-<section class="card">
+<section class="book-part">
   <h2>Things I can do</h2>
   {% if groups %}
   {% for level, skills in groups %}
@@ -92,6 +102,5 @@
   <p>This list grows when you finish exercises.</p>
   {% endif %}
 </section>
-
-<p><a class="button" href="/kid">Back to Today</a></p>
+</article>
 {% endblock %}

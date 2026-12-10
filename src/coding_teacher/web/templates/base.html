@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
+{% from "_macros.html" import icon %}
 {%- macro current_page(href) %}{% if request.url.path == href %} aria-current="page"{% endif %}{% endmacro -%}
 <body class="{{ role or 'guest' }}">
   {% if role == "kid" %}
@@ -51,7 +52,13 @@
   <main class="{% block page_class %}{% endblock %}">
     {# A page may put its title and the notice on its own sheet (Today does). #}
     {% block page_top %}
+    {# A kid's page opened from Today (an exercise, My path, Words I know) sets `back_to_today`:
+       the way back is at the top and the page puts its title on its own sheet. #}
+    {% if back_to_today %}
+    <p class="back"><a href="/kid">{{ icon("back") }}Back to Today</a></p>
+    {% else %}
     <h1>{% block heading %}{% endblock %}</h1>
+    {% endif %}
     {# The notice sits under the title, so the title never moves. #}
     {% block notice %}
     {% if flash %}

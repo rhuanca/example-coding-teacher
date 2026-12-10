@@ -12,10 +12,7 @@
 {% from "_macros.html" import numbered, aid, trace_table, run_console, icon, kind_icon, note %}
 
 {# Every exercise is a worksheet: its title is on the sheet, under a link back to Today. #}
-{% block page_top %}
-<p class="back"><a href="/kid">{{ icon("back") }}Back to Today</a></p>
-{{ self.notice() }}
-{% endblock %}
+{% set back_to_today = true %}
 
 {# Dad's message: the praise, then each change with its picture. In his note (`in_note`) the
    parts have headings, and marked lines are said in words only: the code beside the note

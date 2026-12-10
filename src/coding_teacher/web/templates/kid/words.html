@@ -3,25 +3,39 @@
 {% block heading %}Words I know{% endblock %}
 {% from "_macros.html" import numbered %}
 
+{# The title is on the sheet, under a link back to Today (as on an exercise). #}
+{% set back_to_today = true %}
+
+{# A vocabulary page: per level, one ruled entry per skill: its name beside what it does, its
+   Python words and an example. #}
 {% block content %}
-{# Only skills he has started: nothing from the levels ahead. #}
-{% if not groups %}
-<p class="card">You have not started a skill yet. When you start one, its words come here.</p>
-{% else %}
-<p>The Python words of the skills you have started, each with an example.</p>
+<article class="ws-sheet book-sheet">
+<div class="ws-head">
+  <div class="ws-cell">
+    <p class="ws-label">Word list</p>
+    <h1>{{ self.heading() }}</h1>
+  </div>
+  {# Only skills he has started: nothing from the levels ahead. #}
+  {% if not groups %}
+  <p class="ws-practise">You have not started a skill yet. When you start one, its words come here.</p>
+  {% else %}
+  <p class="ws-practise">The Python words of the skills you have started, each with an example.</p>
+  {% endif %}
+</div>
 {% for level, skills in groups %}
-<section class="card words-level">
+<section class="book-part">
   <h2>Level {{ level_number[level.id] }}: {{ level.title }}</h2>
   {% for skill in skills %}
   <div class="words-skill" id="{{ skill.id }}">
     <h3>{{ skill.title }}</h3>
-    <p>{{ skill.can_do }}</p>
-    {% if skill.keywords %}<p>Words: {% for word in skill.keywords %}<code>{{ word }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-    {% if skill.example %}{{ numbered(skill.example) }}{% endif %}
+    <div>
+      <p>{{ skill.can_do }}</p>
+      {% if skill.keywords %}<p>Words: {% for word in skill.keywords %}<code>{{ word }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      {% if skill.example %}{{ numbered(skill.example) }}{% endif %}
+    </div>
   </div>
   {% endfor %}
 </section>
 {% endfor %}
-{% endif %}
-<p><a class="button" href="/kid">Back to Today</a></p>
+</article>
 {% endblock %}

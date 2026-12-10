@@ -613,5 +613,63 @@ class BookFrameTest(WebTestCase):
         self.assertNotIn("aria-current", header)
         self.assertNotIn("open", self.header(kid.get("/kid/path").text))
 
+
+def main_of(page: str) -> str:
+    return page[page.index("<main"):page.index("</main>")]
+
+
+class BookPagesTest(WebTestCase):
+    """My path (the book's contents) and Words I know (a vocabulary page): a sheet with a ruled
+    head under the link back to Today, as on an exercise."""
+
+    def setUp(self):
+        super().setUp()
+        self.kid = self.login("kid")
+
+    def test_the_way_back_is_above_the_sheet_and_the_title_is_on_it(self):
+        service.create_exercise(self.conn, "T", "B", skill_id="print_input")
+        for href in ("/kid/path", "/kid/words"):
+            with self.subTest(page=href):
+                main = main_of(self.kid.get(href).text)
+                self.assertLess(main.index("Back to Today</a>"), main.index("<article"))
+                self.assertNotIn("Back to Today", main[main.index("<article"):],
+                                 "the way back is at the top only")
+                self.assertEqual(main.count("<h1"), 1)
+                self.assertLess(main.index("<article"), main.index("<h1"))
+                self.assertGreater(main.index("</article>"), main.rindex("</h2>"),
+                                   "every part is on the sheet")
+
+    def test_my_path_lists_every_level_in_order_with_its_state_in_words(self):
+        service.mark_skills(self.conn, LADDER, [s.id for s in LADDER.level("L1").skills], "known")
+        levels = re.findall(r"<h2[^>]*>Level (\d+) · [^<]+<span[^>]*>· ([^<]+)</span></h2>",
+                            self.kid.get("/kid/path").text)
+        self.assertEqual([int(n) for n, _ in levels], list(range(1, len(LADDER.levels) + 1)))
+        self.assertEqual([state for _, state in levels],
+                         ["done", "you are here"] + ["later"] * (len(LADDER.levels) - 2))
+
+    def test_only_the_level_he_is_on_is_open_with_the_steps_of_the_skill_now(self):
+        service.mark_skills(self.conn, LADDER, [s.id for s in LADDER.level("L1").skills], "known")
+        page = self.kid.get("/kid/path").text
+        self.assertEqual(page.count('<ul class="rows">'), 1, "one level is open")
+        order = [page.index(s) for s in ("· you are here", '<ul class="rows">',
+                                         'aria-label="Steps for this skill"', "Level 3 ·")]
+        self.assertEqual(order, sorted(order), "the open list is under the level he is on")
+
+    def test_words_i_know_one_entry_per_skill_name_sentence_words_example(self):
+        service.create_exercise(self.conn, "T", "B", skill_id="print_input")
+        skill = next(s for s in LADDER.level("L1").skills if s.id == "print_input")
+        page = main_of(self.kid.get("/kid/words").text)
+        entry = part(page, 'id="print_input"', "</article>")
+        order = [entry.index(s) for s in (skill.title, skill.can_do, "Words: <code>",
+                                          "What is your name?")]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(page.index("Level 1: Basics"), page.index('id="print_input"'))
+
+    def test_words_i_know_with_no_skill_yet_says_so_on_the_sheet(self):
+        main = main_of(self.kid.get("/kid/words").text)
+        self.assertLess(main.index("<h1"), main.index("You have not started a skill yet."))
+        self.assertNotIn("<h2", main)
+
+
 if __name__ == "__main__":
     unittest.main()

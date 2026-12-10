@@ -202,40 +202,50 @@ table.grid td { text-align: center; min-width: 2rem; }
 label.check { font-weight: normal; }
 label.check input { width: auto; margin-right: 0.5rem; }
 
-/* Kid: My path, a line of stations. The state is always a word too, never colour alone. */
-.where { font-weight: 600; margin: 0 0 1.25rem; }
-ol.line { list-style: none; margin: 0 0 1.5rem; padding: 0; }
-ol.line > li { position: relative; padding: 0 0 1.1rem 2.4rem; }
-ol.line > li::before { content: ""; position: absolute; left: 0.65rem; top: 1rem; bottom: -0.3rem; border-left: 3px solid var(--field); }
-ol.line > li:last-child::before { display: none; }
-ol.line > li.done::before { border-left-color: var(--accent); }
-ol.line > li.later::before { border-left-style: dashed; }
-ol.line .stop { position: absolute; left: 0; top: 0.25rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 3px solid var(--field); background: var(--card); }
-ol.line li.done .stop { background: var(--accent); border-color: var(--accent); }
-ol.line li.now .stop { border-color: var(--accent); box-shadow: 0 0 0 5px var(--soft); }
-ol.line li.later { color: var(--muted); }
-h2.station { font-size: 1.15rem; margin: 0 0 0.4rem; }
-h2.station .state { font-weight: normal; }
-ol.line li.now > h2.station { font-size: 1.3rem; }
-ul.rows { list-style: none; margin: 0.5rem 0 0; padding: 0.75rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; color: var(--text); }
-.row { display: grid; grid-template-columns: 1.4rem 4.2rem 1fr; gap: 0.5rem; align-items: start; padding: 0.35rem 0; }
-.row .mark { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--field); align-self: start; margin-top: 0.4rem; }
-.row.done .mark { background: var(--accent); border-color: var(--accent); }
-.row.now { background: var(--soft); border-radius: 0.5rem; font-weight: 600; padding: 0.4rem 0.5rem; margin: 0 -0.5rem; }
-.row.now .mark { border: 3px solid var(--accent); }
+/* Kid: My path as the book's table of contents (kid/path.html) and Words I know as a vocabulary
+   page (kid/words.html), each on a worksheet sheet with its ruled head. The state of a level or a
+   skill is always a word, never colour alone. */
+ol.contents { list-style: none; margin: 1.75rem 0 0; padding: 0; border-top: 1px solid #c9d3db; }
+ol.contents > li { padding: 0.75rem 0; border-bottom: 1px solid #c9d3db; }
+ol.contents > li.later { color: var(--muted); }
+h2.station { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; margin: 0; font-size: 1.2rem; }
+ol.contents > li.now > h2.station { font-size: 1.4rem; }
+/* A dotted line from the level to its state, as to a page number. */
+h2.station .state { flex: 1 0 auto; display: flex; align-items: baseline; gap: 0.5rem; font-weight: normal; }
+h2.station .state::before { content: ""; flex: 1; min-width: 1.5rem; border-bottom: 2px dotted #9aa9b5; }
+/* The level he is on: its skills under it, indented on a margin line; the one he does now framed. */
+ul.rows { list-style: none; margin: 0.75rem 0 0.25rem; padding: 0 0 0 1rem; border-left: 2px solid #a9bfd1; color: var(--text); }
+.row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0.75rem; align-items: start; padding: 0.4rem 0.75rem; }
+.row.now { border: 2px solid var(--text); border-radius: 0.25rem; font-weight: 700; }
 .row.later { color: var(--muted); }
 .row .note { display: block; font-weight: normal; font-size: 1rem; color: var(--text); }
-.project-head { font-weight: 600; border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 0.6rem; }
+.row .step-boxes { margin: 0.5rem 0 0.1rem; font-weight: normal; }
+.project-head { font-weight: 700; border-top: 1px solid #c9d3db; margin-top: 0.5rem; padding: 0.6rem 0.75rem 0; }
 .project-head .note { display: block; font-weight: normal; font-size: 1rem; }
-details.can-do { border-top: 1px solid var(--line); padding: 0.5rem 0; }
-details.can-do:first-of-type { border-top: 0; }
+/* Things I made, Things I can do, and each level of Words I know: a part of the sheet under a ruled heading. */
+.book-part { margin-top: 2.25rem; }
+.book-part > h2 { margin: 0; padding-bottom: 0.4rem; border-bottom: 2px solid var(--text); }
+details.can-do, ul.made > li { border-bottom: 1px solid #c9d3db; padding: 0.6rem 0; }
 details.can-do ul { margin: 0.4rem 0 0.2rem; }
 .new { background: var(--soft); color: var(--accent); border-radius: 1rem; padding: 0 0.6rem; font-size: 0.95rem; font-weight: 600; }
-ul.made > li { border-top: 1px solid var(--line); padding: 0.5rem 0; }
-ul.made > li:first-child { border-top: 0; }
+ul.made { margin: 0; }
 .made-name { font-weight: 600; margin: 0 0 0.25rem; }
 .made-meta { font-weight: normal; color: var(--muted); }
-.row .step-boxes { margin: 0.45rem 0 0.1rem; font-weight: normal; font-size: 1rem; }
+/* Words I know: one ruled entry per skill, its name beside what it does (under it on a narrow screen). */
+.words-skill { display: grid; grid-template-columns: 10rem minmax(0, 1fr); column-gap: 1.5rem; padding: 1rem 0; border-bottom: 1px solid #c9d3db; }
+.words-skill h3 { margin: 0 0 0.4rem; overflow-wrap: anywhere; }
+.words-skill p { margin: 0 0 0.5rem; }
+/* Framed as on a worksheet (.ws-part pre.code); body.kid so the size wins over body.kid pre.code. */
+body.kid .words-skill pre.code {
+  margin: 0; font-size: 1rem; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere;
+  border: 1px solid #9aa9b5; border-radius: 0.25rem; background: #f6f4ee;
+}
+@media (max-width: 48rem) { .words-skill { grid-template-columns: minmax(0, 1fr); } }
+/* A very narrow screen: the state word of a skill goes above it, so the words have room. */
+@media (max-width: 30rem) {
+  ul.rows { padding-left: 0.5rem; }
+  .row { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0.4rem 0.5rem; }
+}
 
 /* Kid: the editor and the Run console. Calm: no red, no flashing. */
 .CodeMirror { border: 1px solid var(--field); border-radius: 0.5rem; height: auto; min-height: 12rem; font-size: 1rem; }
@@ -293,10 +303,6 @@ ol.step-boxes li { display: inline-flex; align-items: center; }
 li.CodeMirror-hint-active { background: #e4eef3; color: inherit; }
 li.CodeMirror-hint-active .hint-about { color: inherit; }
 .CodeMirror-hint.hint-none { color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-
-/* Kid: Words I know. One skill after another, a line between them. */
-.words-skill + .words-skill { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.5rem; }
-.words-skill h3 { margin-bottom: 0.25rem; }
 
 /* Kid: Today as a timetable on one sheet; beside it (under it on a narrow screen) a box for a
    hard day and what comes next. The state of each lesson is written in words. */
@@ -421,7 +427,7 @@ body.kid .ws-head h1 { font-size: 1.5rem; margin: 0.1rem 0 0; overflow-wrap: any
 .ws-margin p { margin: 0.4rem 0 0; }
 .ws-margin a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--accent); }
 .ws-margin details { margin-top: 0.5rem; }
-.ws-margin pre.code { font-size: 1rem; }
+body.kid .ws-margin pre.code { font-size: 1rem; }
 .ws-actions { margin: 1rem 0 0; }
 /* The tables of a worksheet: ruled, a grey head row, written words in every cell. */
 .ws-part table { font-size: inherit; border: 2px solid var(--text); }
@@ -462,6 +468,15 @@ table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px
   .ws-part table caption { margin-left: 0; }
   .ws-number { width: 2rem; }
 }
+/* A very narrow screen (320 px): the compare table keeps to the sheet: smaller text, less
+   padding, the icon of "Same?" above its word, and a long word may break. */
+@media (max-width: 30rem) {
+  .ws-part table { font-size: 1rem; }
+  .ws-part table th, .ws-part table td { padding: 0.4rem 0.25rem; }
+  table.compare code { overflow-wrap: anywhere; }
+  table.compare td:first-child { width: 2rem; }
+  table.compare .same-cell .icon { display: block; }
+}
 
 /* Kid: Fix the bug, Change it, Make it (kid/exercise.html). The worksheet on the left (the head
    box, the task, the steps as a numbered list, notes), his desk on the right: his code with the
@@ -470,7 +485,7 @@ table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px
 .code-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: start; }
 @media (min-width: 64rem) { .code-book { grid-template-columns: 28.75rem minmax(0, 1fr); } }
 @media (min-width: 48rem) { .code-sheet { padding: 2rem 2rem 2.25rem; } }
-.code-sheet .ws-head { display: block; }
+.code-sheet .ws-head, .book-sheet .ws-head { display: block; }
 .code-part h2 { font-size: 1.3rem; margin: 1.5rem 0 0.4rem; }
 .code-part p { margin: 0 0 0.5rem; }
 .code-sheet pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
