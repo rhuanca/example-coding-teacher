@@ -238,6 +238,7 @@ def create_app(
         exercises = service.kid_today(conn)
         return render(request, "kid/today.html", exercises=exercises,
                       is_final=is_final_submission, coming=coming_next(),
+                      today=service.local_today(),  # the date on the timetable
                       open_count=sum(e.status is not Status.DONE for e in exercises))
 
     @app.get("/sw.js", include_in_schema=False)

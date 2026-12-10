@@ -200,7 +200,10 @@ class WorksheetTest(WebTestCase):
         self.assertIn('<main class="">', self.login("kid").get("/kid/path").text)
 
 
-class TodayGridTest(WebTestCase):
+class TodayTimetableTest(WebTestCase):
+    """Today is a timetable on one sheet: the lessons to do in a table, what is handed in under
+    it, a hard day and what comes next in a side column."""
+
     def setUp(self):
         super().setUp()
         self.kid = self.login("kid")
@@ -213,76 +216,153 @@ class TodayGridTest(WebTestCase):
     def today(self):
         return self.kid.get("/kid").text
 
-    def test_today_is_wide_and_the_cards_are_in_a_grid(self):
+    @staticmethod
+    def part(page: str, start: str, end: str) -> str:
+        return page[page.index(start):page.index(end, page.index(start))]
+
+    def table(self, page: str) -> str:
+        return self.part(page, '<table class="timetable">', "</table>")
+
+    def rows(self, page: str) -> list[str]:
+        return re.findall(r"<tr>(.*?)</tr>", self.table(page), flags=re.DOTALL)[1:]
+
+    def titles(self, html: str) -> list[str]:
+        return re.findall(r'<span class="title">(.*?)</span>', html)
+
+    def test_the_title_and_the_date_are_on_the_sheet(self):
         service.create_exercise(self.conn, "Sum", "Add.")
         page = self.today()
         self.assertIn('<main class="wide">', page)
-        grid = page[page.index('<div class="today-grid">'):]
-        self.assertIn('<section class="card exercise-card">', grid)
+        sheet = self.part(page, '<section class="sheet today-sheet"', "<table")
+        self.assertIn('<h1 id="today-title">Today</h1>', sheet)
+        day = service.local_today()
+        self.assertIn(f'{day.strftime("%A")} {day.day} {day.strftime("%B")}', sheet)
+        self.assertEqual(page.count("<h1"), 1)
 
-    def test_each_card_says_its_kind_with_its_icon(self):
+    def test_the_notice_is_under_the_title_on_the_sheet(self):
+        ex = service.create_exercise(self.conn, "Sum", "Add.")
+        service.create_exercise(self.conn, "Stays", "Add.")
+        self.post(self.kid, f"/kid/exercise/{ex}/not-today", "/kid")
+        page = self.today()
+        self.assertIn('id="notice"', self.part(page, '<h1 id="today-title">', "<table"))
+
+    def test_the_table_has_a_caption_and_four_columns(self):
+        service.create_exercise(self.conn, "Sum", "Add.")
+        table = self.table(self.today())
+        self.assertIn("<caption", table)
+        self.assertEqual(re.findall(r'<th scope="col">(.*?)</th>', table),
+                         ["No.", "Kind", "Exercise", "What to do"])
+        self.assertIn('<th scope="row" class="exercise-cell">', table, "the exercise names the row")
+
+    def test_each_row_says_its_kind_with_its_icon(self):
         for kind in curriculum.KINDS:
             service.create_exercise(self.conn, f"A {kind}", "Do it.", kind=kind, code="print(1)",
                                     answer="1")
-        page = self.today()
+        rows = self.rows(self.today())
         for kind, label in curriculum.KIND_LABELS.items():
             with self.subTest(kind=kind):
-                card = page[page.index(f"<h2>A {kind}</h2>") - 400:page.index(f"<h2>A {kind}</h2>")]
-                self.assertIn('<p class="kind">', card)
-                self.assertIn(label, card)
-                self.assertTrue(icons_on(card), "the kind has its picture")
+                row = next(r for r in rows if f"A {kind}<" in r)
+                cell = self.part(row, '<td class="kind-cell">', "</td>")
+                self.assertIn(label, cell)
+                self.assertTrue(icons_on(cell), "the kind has its picture")
 
-    def test_messages_from_dad_come_first_and_the_cards_are_numbered(self):
+    def test_messages_from_dad_come_first_and_the_rows_are_numbered(self):
         service.create_exercise(self.conn, "New one", "Add.")
         message = service.create_exercise(self.conn, "With message", "Add.")
         self.set_status(message, "feedback_sent")
         page = self.today()
-        chips = re.findall(r'<p class="chip">(.*?)</p>', page)
-        self.assertEqual([re.sub(r"<svg.*?</svg>", "", c) for c in chips],
-                         ["Message from Dad", "New"], "the state in words, Dad's message first")
-        self.assertIn("envelope", chips[0])
-        self.assertEqual(re.findall(r'<span class="number">(\d+)</span>', page), ["1", "2"])
-        self.assertIn("Start with number 1.", page)
+        rows = self.rows(page)
+        self.assertEqual([self.titles(r) for r in rows], [["With message"], ["New one"]])
+        self.assertEqual([re.search(r'<td class="number">(\d+)</td>', r)[1] for r in rows],
+                         ["1", "2"])
+        self.assertIn("Message from Dad", rows[0])
+        self.assertIn("envelope", rows[0])
+        self.assertIn("Read Dad&#39;s message", rows[0])
+        self.assertIn("New exercise", rows[1])
+        self.assertIn(">Start</a>", rows[1])
+        self.assertIn("Not today", rows[1])
 
-    def test_one_card_has_no_number(self):
-        service.create_exercise(self.conn, "Only one", "Add.")
+    def test_one_filled_button_on_the_page_the_first_lessons(self):
+        service.create_exercise(self.conn, "First", "Add.")
+        service.create_exercise(self.conn, "Second", "Add.")
         page = self.today()
-        self.assertNotIn('class="number"', page)
-        self.assertNotIn("Start with number 1.", page)
+        self.assertEqual(page.count('class="button primary"'), 1)
+        self.assertIn('class="button primary"', self.rows(page)[0])
 
-    def test_sent_ones_wait_in_their_own_row(self):
+    def test_the_number_of_lessons_is_written_in_words(self):
+        service.create_exercise(self.conn, "A", "Add.")
+        with self.subTest("one lesson: singular, no hard-day box"):
+            page = self.today()
+            self.assertIn("One lesson today. There is no clock", page)
+            self.assertNotIn("top to bottom", page)
+            self.assertNotIn("A hard day?", page)
+        service.create_exercise(self.conn, "B", "Add.")
+        service.create_exercise(self.conn, "C", "Add.")
+        with self.subTest("three lessons"):
+            self.assertIn("Three lessons today. Go from top to bottom.", self.today())
+
+    def test_no_exercises_says_so_and_has_no_table(self):
+        with self.subTest("no exercises"):
+            page = self.today()
+            self.assertIn("There are no exercises right now. Dad will add new ones.", page)
+            self.assertNotIn("<table", page)
+            self.assertNotIn("Handed in", page)
+        sent = service.create_exercise(self.conn, "Sent one", "Add.")
+        self.set_status(sent, "awaiting_parent")
+        with self.subTest("all handed in"):
+            page = self.today()
+            self.assertNotIn("<table", page)
+            self.assertIn("No lessons to do now. Everything is handed in.", page)
+
+    def test_handed_in_holds_what_waits_for_dad_and_what_is_finished(self):
+        sent = service.create_exercise(self.conn, "Sent one", "Add.")
+        done = service.create_exercise(self.conn, "Done one", "Add.")
+        service.create_exercise(self.conn, "Open one", "Add.")
+        self.set_status(sent, "awaiting_parent")
+        self.set_status(done, "done")
+        page = self.today()
+        self.assertEqual([self.titles(r) for r in self.rows(page)], [["Open one"]])
+        handed_in = self.part(page, '<section class="handed-in"', "</section>")
+        self.assertEqual(self.titles(handed_in), ["Sent one", "Done one"], "waiting, then finished")
+        self.assertIn("See my code", handed_in)
+        self.assertIn("Look again", handed_in)
+        self.assertLess(page.index("</table>"), page.index("Handed in"))
+
+    def test_a_project_says_so_in_the_kind_column(self):
+        service.create_exercise(self.conn, "Build the game", "Build it.", project_level="L3")
+        cell = self.part(self.rows(self.today())[0], '<td class="kind-cell">', "</td>")
+        self.assertIn("Project", cell)
+        self.assertIn("flag", icons_on(cell))
+
+    def test_only_one_today_and_coming_next_are_in_the_side_column(self):
+        service.create_exercise(self.conn, "First", "Add.")
+        service.create_exercise(self.conn, "Second", "Add.")
+        page = self.today()
+        side = page[page.index('<aside class="today-side">'):page.index("</aside>")]
+        self.assertIn("A hard day?", side)
+        self.assertIn('action="/kid/one-today"', side)
+        self.assertIn("Only one today", side)
+        self.assertIn("Coming next: print and input", side)
+        self.assertLess(page.index("</table>"), page.index('<aside class="today-side">'))
+
+    def test_the_hard_day_box_names_the_lesson_that_stays(self):
+        # Only one today keeps the oldest open exercise: here that is lesson 2.
+        kept = service.create_exercise(self.conn, "New one", "Add.")
+        message = service.create_exercise(self.conn, "With message", "Add.")
+        self.set_status(message, "feedback_sent")
+        self.assertIn("Do lesson 2 only: New one. The other lessons wait for tomorrow.",
+                      self.today())
+        self.post(self.kid, "/kid/one-today", "/kid")
+        self.assertEqual([self.titles(r) for r in self.rows(self.today())], [["New one"]])
+        self.assertEqual(service.get_exercise(self.conn, kept).status, "assigned")
+
+    def test_the_hard_day_box_when_the_one_that_stays_is_with_dad(self):
         sent = service.create_exercise(self.conn, "Sent one", "Add.")
         service.create_exercise(self.conn, "Open one", "Add.")
         self.set_status(sent, "awaiting_parent")
         page = self.today()
-        waiting = page[page.index('<section class="waiting">'):]
-        self.assertIn("Waiting for Dad", waiting)
-        self.assertIn("<h3>Sent one</h3>", waiting)
-        self.assertIn("See my code", waiting)
-        self.assertLess(page.index("<h2>Open one</h2>"), page.index("Waiting for Dad"))
-        self.assertNotIn('class="number"', page, "one card to do: no number")
-
-    def test_finished_ones_are_in_their_own_row_after_the_open_ones(self):
-        done = service.create_exercise(self.conn, "Done one", "Add.")
-        service.create_exercise(self.conn, "Open one", "Add.")
-        self.set_status(done, "done")
-        page = self.today()
-        self.assertLess(page.index("<h2>Open one</h2>"), page.index("Finished today"))
-        finished = page[page.index('<section class="finished">'):]
-        self.assertIn("<h3>Done one</h3>", finished, "under the Finished today heading")
-        self.assertIn('class="today-grid small-cards"', finished)
-        self.assertIn("Look again", finished)
-
-    def test_no_finished_row_when_nothing_is_finished(self):
-        service.create_exercise(self.conn, "Open one", "Add.")
-        self.assertNotIn("Finished today", self.today())
-
-    def test_only_one_today_is_above_the_cards_and_coming_next_below(self):
-        service.create_exercise(self.conn, "First", "Add.")
-        service.create_exercise(self.conn, "Second", "Add.")
-        page = self.today()
-        self.assertLess(page.index("Only one today"), page.index("<h2>First</h2>"))
-        self.assertLess(page.index("<h2>Second</h2>"), page.index("Coming next:"))
+        self.assertIn("One exercise is already with Dad. The lessons in the list wait", page)
+        self.assertNotIn("Do lesson", page)
 
 
 class BookFrameTest(WebTestCase):

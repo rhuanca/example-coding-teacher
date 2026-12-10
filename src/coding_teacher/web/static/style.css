@@ -195,7 +195,6 @@ table.compare td code { white-space: pre; font-size: 1.05rem; }
 table.compare tr.first-difference td { background: #eef6f8; }
 table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 select { font-family: var(--mono); }
-.coming { border-left: 4px solid var(--accent); }
 
 /* Pictures (visuals.py): one accent colour plus text labels, no animation */
 .aid { margin: 0.5rem 0 0; }
@@ -352,29 +351,83 @@ li.CodeMirror-hint-active .hint-about { color: inherit; }
 .words-skill + .words-skill { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.5rem; }
 .words-skill h3 { margin-bottom: 0.25rem; }
 
-/* Kid: Today as a grid of cards. Each card says in words what kind it is and where it is. */
-.today-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.25rem; align-items: stretch; }
-.today-grid .card { margin: 0; display: flex; flex-direction: column; }
-.exercise-card .kind { margin: 0 0 0.5rem; }
-.exercise-card .kind svg.icon { color: var(--accent); }
-.exercise-card .number {
-  display: inline-block; min-width: 2rem; height: 2rem; line-height: 2rem; margin-right: 0.35rem;
-  border-radius: 50%; background: var(--accent); color: var(--accent-text); text-align: center; font-weight: 700;
+/* Kid: Today as a timetable on one sheet; beside it (under it on a narrow screen) a box for a
+   hard day and what comes next. The state of each lesson is written in words. */
+.today-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.75rem; align-items: start; }
+@media (min-width: 64rem) { .today-book { grid-template-columns: minmax(0, 1fr) 22rem; } }
+.today-sheet { padding: 2rem 2.5rem 2.5rem 4.5rem; }
+.today-sheet::before { left: 3rem; }
+.today-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.25rem 1rem;
+  border-bottom: 2px solid var(--text); padding-bottom: 0.5rem; margin-bottom: 0.75rem;
 }
-.exercise-card h2, .exercise-card h3 { margin: 0 0 0.5rem; }
-.exercise-card .kind svg.icon { width: 1.6rem; height: 1.6rem; }
-.exercise-card .chip {
-  align-self: flex-start; margin: 0 0 0.5rem; padding: 0.1rem 0.8rem;
-  border: 1px solid var(--field); border-radius: 1rem; background: var(--soft); font-size: 1rem;
+body.kid .today-head h1 { margin: 0; }
+.today-date { margin: 0; font-size: 1.3rem; font-weight: 700; }
+.today-sheet .intro { color: var(--muted); margin: 0 0 1.5rem; }
+table.timetable { font-size: inherit; border: 2px solid var(--text); }
+table.timetable th, table.timetable td {
+  vertical-align: top; padding: 1rem 0.85rem; border-bottom: 1px solid #9aa9b5; border-left: 1px solid #9aa9b5;
 }
-/* "Not today" always sits under the main button, in the same place on every card. */
-.exercise-card .card-actions { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
-.exercise-card .card-actions .button { margin-top: 1rem; }
-.exercise-card .card-actions form.inline { margin: 0; }
-.waiting, .finished { margin-top: 2rem; }
-.start-here { margin: 0 0 0.75rem; }
-form.one-today { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0 0 1.5rem; }
-.small-cards { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
-.small-cards .card { padding: 1rem; background: #fbfaf7; }
-.small-cards .status { font-size: 1.05rem; }
-.today-grid ~ .coming, .waiting ~ .coming, .finished ~ .coming { margin-top: 2rem; }
+table.timetable thead th {
+  background: #eef2f5; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 0.6rem 0.85rem; border-bottom: 2px solid var(--text);
+}
+table.timetable th:first-child, table.timetable td:first-child { border-left: 0; }
+table.timetable td.number { width: 4rem; font-size: 1.75rem; font-weight: 700; text-align: center; }
+.kind-cell { font-weight: 700; }
+.kind-cell .project, .kind-cell .kind { display: block; }
+.timetable .kind-cell { width: 11rem; }
+.timetable .exercise-cell { font-weight: normal; }
+.exercise-cell .title { display: block; font-weight: 700; font-size: 1.2rem; }
+.exercise-cell .state { display: block; font-weight: 700; margin-top: 0.3rem; }
+.exercise-cell .state.from-dad, .exercise-cell .state.done { color: #2e6b3f; }
+.exercise-cell .status { display: block; font-size: 1rem; color: var(--muted); }
+.timetable .what-to-do { width: 15rem; }
+.what-to-do .button { display: block; margin: 0; text-align: center; font-weight: 700; }
+.what-to-do form { margin: 0.25rem 0 0; text-align: center; }
+/* "Not today" looks like a link but is a form button: it changes something. */
+button.link {
+  min-height: 2.75rem; margin: 0; padding: 0.4rem 0.6rem; border: 0; background: none;
+  color: var(--accent); text-decoration: underline; font-size: 1rem;
+}
+.table-note { margin: 0.5rem 0 0; font-size: 1rem; color: var(--muted); }
+.handed-in { margin-top: 2.5rem; }
+.handed-in h2 { margin-bottom: 0.25rem; }
+.today-sheet .handed-in .intro { margin-bottom: 0.75rem; }
+.handed-in ul { margin: 0; border-top: 1px solid #9aa9b5; }
+.handed-in li {
+  display: grid; grid-template-columns: 11rem minmax(0, 1fr) 9rem; gap: 0.25rem 1rem; align-items: start;
+  padding: 1rem 0; border-bottom: 1px solid #9aa9b5;
+}
+.handed-in a { color: var(--accent); }
+.handed-in .exercise-cell .title { font-size: inherit; }
+.handed-in .exercise-cell .state { font-weight: normal; }
+.handed-in .exercise-cell .state.done { font-weight: 700; }
+.today-side { display: flex; flex-direction: column; gap: 1.75rem; }
+.today-side section { background: var(--card); border: 2px solid #9aa9b5; border-radius: 0.25rem; padding: 1.5rem 1.6rem; }
+.today-side h2 { margin: 0 0 0.5rem; }
+.hard-day p { margin: 0 0 1rem; }
+.hard-day form { margin: 0; }
+.hard-day button { width: 100%; min-height: 3.25rem; margin: 0; font-weight: 700; }
+.today-side .coming { border-style: dashed; }
+.coming pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.coming .note { margin: 0.75rem 0 0; font-size: 1rem; color: var(--muted); }
+/* A narrow screen: each lesson becomes a block of its own (no sideways scrolling). The column
+   names stay for screen readers. */
+@media (max-width: 48rem) {
+  .today-sheet { padding: 1.25rem 1rem 1.5rem 2rem; }
+  .today-sheet::before { left: 1rem; }
+  table.timetable, .timetable tbody, .timetable th, .timetable td { display: block; width: auto; }
+  table.timetable { border: 0; }
+  .timetable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .timetable tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline;
+    margin-bottom: 1rem; border: 2px solid var(--text); border-radius: 0.25rem;
+  }
+  table.timetable th, table.timetable td { border: 0; padding: 0.5rem 0.85rem; }
+  .timetable .kind-cell { width: auto; padding-left: 0; }
+  table.timetable td.number { width: auto; text-align: left; }
+  .timetable .exercise-cell, .timetable .what-to-do { grid-column: 1 / -1; width: auto; }
+  .timetable .exercise-cell { padding-top: 0; }
+  .handed-in li { grid-template-columns: minmax(0, 1fr); }
+}

@@ -3,100 +3,141 @@
 {% block title %}Today{% endblock %}
 {% block heading %}Today{% endblock %}
 {% block page_class %}wide{% endblock %}
-{# One card for one exercise: what kind it is, its name, where it is (in words), the button. #}
-{% macro exercise_card(e, heading, number=0, chip_shown=true) %}
-  {% if e.status == Status.ASSIGNED and e.answered %}
-    {% set chip, chip_icon = "New", "" %}
-    {% set text = "New exercise. Read the program and answer on the page." %}
-    {% set action = "Start" %}
-  {% elif e.status == Status.ASSIGNED %}
-    {% set chip, chip_icon = "New", "" %}
-    {% set text = "New exercise. Read the task and send your code." %}
-    {% set action = "Start" %}
-  {% elif e.status == Status.FEEDBACK_SENT and is_final(e.status, e.round) %}
-    {% set chip, chip_icon = "Message from " ~ parent_name, "envelope" %}
-    {% set text = "You have a message from " ~ parent_name ~ ". Make the changes and send your final code." %}
-    {% set action = "Read " ~ parent_name ~ "'s message" %}
-  {% elif e.status == Status.FEEDBACK_SENT %}
-    {% set chip, chip_icon = "Message from " ~ parent_name, "envelope" %}
-    {% set text = "You have a message from " ~ parent_name ~ ". Make the changes and send your code again." %}
-    {% set action = "Read " ~ parent_name ~ "'s message" %}
-  {% elif e.status == Status.DONE %}
-    {% set chip, chip_icon = "Finished", "check" %}
-    {% set text = "Finished. Well done." %}
-    {% set action = "Look again" %}
-  {% else %}
-    {% set chip, chip_icon = "Sent", "hourglass" %}
-    {% set text = waiting_text %}
-    {% set action = "See my code" %}
-  {% endif %}
-  <section class="card exercise-card">
-    <p class="kind">{% if number %}<span class="number">{{ number }}</span> {% endif %}{% if e.project_level %}{{ icon("flag") }}Project · {% endif %}{{ kind_icon(e.kind) }}{{ kind_labels[e.kind] }}</p>
-    <{{ heading }}>{{ e.title }}</{{ heading }}>
-    {% if chip_shown %}<p class="chip">{% if chip_icon %}{{ icon(chip_icon) }}{% endif %}{{ chip }}</p>{% endif %}
-    <p class="status">{{ text }}</p>
-    <div class="card-actions">
-      <a class="button {% if e.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}primary{% endif %}"
-         href="/kid/exercise/{{ e.id }}" aria-label="{{ action }}: {{ e.title }}">{{ action }}</a>
-      {% if e.status in (Status.ASSIGNED, Status.FEEDBACK_SENT) %}
-      <form method="post" action="/kid/exercise/{{ e.id }}/not-today" class="inline">
-        <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button type="submit" class="quiet" aria-label="Not today: {{ e.title }}">Not today</button>
-      </form>
-      {% endif %}
-    </div>
-  </section>
+{# The title and the notice are on the timetable sheet below. #}
+{% block page_top %}{% endblock %}
+{% macro kind_cell(e) %}
+  {% if e.project_level %}<span class="project">{{ icon("flag") }}Project</span>{% endif %}
+  <span class="kind">{{ kind_icon(e.kind) }}{{ kind_labels[e.kind] }}</span>
 {% endmacro %}
 {% block content %}
-{# To do: messages from Dad first, then new ones. Then what waits for Dad, then what is finished. #}
+{# To do: messages from Dad first, then new ones. Handed in: what waits for Dad, then what is finished. #}
 {% set todo = (exercises | selectattr("status", "equalto", Status.FEEDBACK_SENT) | list)
             + (exercises | selectattr("status", "equalto", Status.ASSIGNED) | list) %}
 {% set finished = exercises | selectattr("status", "equalto", Status.DONE) | list %}
 {% set waiting = exercises | reject("in", todo) | reject("in", finished) | list %}
-{% if not exercises %}
-  <p class="card">There are no exercises right now. {{ parent_name }} will add new ones.</p>
-{% endif %}
-
-{% if open_count > 1 %}
-<form method="post" action="/kid/one-today" class="one-today">
-  <input type="hidden" name="_csrf" value="{{ csrf }}">
-  <span>A hard day? You can do one exercise today. The others wait for tomorrow.</span>
-  <button type="submit" class="quiet">Only one today</button>
-</form>
-{% endif %}
-
-{% if todo %}
-{% if todo | length > 1 %}<p class="start-here">Start with number 1.</p>{% endif %}
-<div class="today-grid">
-  {% for e in todo %}{{ exercise_card(e, "h2", loop.index if todo | length > 1 else 0) }}{% endfor %}
-</div>
-{% endif %}
-
-{% if waiting %}
-<section class="waiting">
-  <h2>{{ icon("hourglass") }}Waiting for {{ parent_name }}</h2>
-  <div class="today-grid small-cards">
-    {% for e in waiting %}{{ exercise_card(e, "h3", chip_shown=false) }}{% endfor %}
+{% set count_words = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"] %}
+<div class="today-book">
+<section class="sheet today-sheet" aria-labelledby="today-title">
+  <div class="today-head">
+    <h1 id="today-title">{{ self.heading() }}</h1>
+    <p class="today-date">{{ today.strftime("%A") }} {{ today.day }} {{ today.strftime("%B") }}</p>
   </div>
-</section>
-{% endif %}
+  {{ self.notice() }}
 
-{% if finished %}
-<section class="finished">
-  <h2>{{ icon("check") }}Finished today</h2>
-  <div class="today-grid small-cards">
-    {% for e in finished %}{{ exercise_card(e, "h3", chip_shown=false) }}{% endfor %}
-  </div>
-</section>
-{% endif %}
+  {% if not exercises %}
+  <p class="intro">There are no exercises right now. {{ parent_name }} will add new ones.</p>
+  {% elif not todo %}
+  <p class="intro">No lessons to do now. Everything is handed in.</p>
+  {% elif todo | length == 1 %}
+  <p class="intro">One lesson today. There is no clock: take the time you need.</p>
+  {% else %}
+  {% set count = count_words[todo | length - 1] if todo | length <= 10 else todo | length %}
+  <p class="intro">{{ count }} lessons today. Go from top to bottom. There is no clock: take the time you need.</p>
+  {% endif %}
 
-{% if coming %}
-<section class="card coming">
-  <h2>Coming next: {{ coming.title }}</h2>
-  <p>{{ coming.can_do }}</p>
-  {% if coming.example %}
-  <pre class="code">{{ coming.example }}</pre>
+  {% if todo %}
+  <table class="timetable">
+    <caption class="visually-hidden">Lessons to do today, in order</caption>
+    <thead>
+      <tr><th scope="col">No.</th><th scope="col">Kind</th><th scope="col">Exercise</th><th scope="col">What to do</th></tr>
+    </thead>
+    <tbody>
+    {% for e in todo %}
+      {% if e.status == Status.FEEDBACK_SENT %}
+        {% set state, state_icon, state_class = "Message from " ~ parent_name, "envelope", "state from-dad" %}
+        {% set text = parent_name ~ " read your code and wrote back. Make the changes and send your "
+                      ~ ("final code." if is_final(e.status, e.round) else "code again.") %}
+        {% set action = "Read " ~ parent_name ~ "'s message" %}
+      {% else %}
+        {% set state, state_icon, state_class = "New exercise", "page", "state" %}
+        {% set text = "Read the program and answer on the page." if e.answered
+                      else "Read the task and send your code." %}
+        {% set action = "Start" %}
+      {% endif %}
+      <tr>
+        <td class="number">{{ loop.index }}</td>
+        <td class="kind-cell">{{ kind_cell(e) }}</td>
+        <th scope="row" class="exercise-cell">
+          <span class="title">{{ e.title }}</span>
+          <span class="{{ state_class }}">{{ icon(state_icon) }}{{ state }}</span>
+          <span class="status">{{ text }}</span>
+        </th>
+        <td class="what-to-do">
+          {# One filled button on the page: the first lesson's. #}
+          <a class="button{% if loop.first %} primary{% endif %}"
+             href="/kid/exercise/{{ e.id }}" aria-label="{{ action }}: {{ e.title }}">{{ action }}</a>
+          <form method="post" action="/kid/exercise/{{ e.id }}/not-today">
+            <input type="hidden" name="_csrf" value="{{ csrf }}">
+            <button type="submit" class="link" aria-label="Not today: {{ e.title }}">Not today</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="table-note">"Not today" moves one lesson to tomorrow. Nothing is lost.</p>
+  {% endif %}
+
+  {% if waiting or finished %}
+  <section class="handed-in" aria-labelledby="handed-in-title">
+    <h2 id="handed-in-title">Handed in</h2>
+    <p class="intro">These are with {{ parent_name }} or already done. You do not need to open them.</p>
+    <ul class="plain">
+    {% for e in waiting %}
+      <li class="waiting">
+        <span class="kind-cell">{{ kind_cell(e) }}</span>
+        <span class="exercise-cell">
+          <span class="title">{{ e.title }}</span>
+          <span class="state">{{ icon("hourglass") }}Sent. {{ waiting_text }}</span>
+        </span>
+        <a href="/kid/exercise/{{ e.id }}" aria-label="See my code: {{ e.title }}">See my code</a>
+      </li>
+    {% endfor %}
+    {% for e in finished %}
+      <li class="finished">
+        <span class="kind-cell">{{ kind_cell(e) }}</span>
+        <span class="exercise-cell">
+          <span class="title">{{ e.title }}</span>
+          <span class="state done">{{ icon("check") }}Finished today. Well done.</span>
+        </span>
+        <a href="/kid/exercise/{{ e.id }}" aria-label="Look again: {{ e.title }}">Look again</a>
+      </li>
+    {% endfor %}
+    </ul>
+  </section>
   {% endif %}
 </section>
-{% endif %}
+
+<aside class="today-side">
+  {% if open_count > 1 %}
+  {# "Only one today" keeps the oldest open exercise (service.keep_one_today), which may not be
+     lesson 1: the sentence names the one it keeps. #}
+  {% set kept = exercises | rejectattr("status", "equalto", Status.DONE) | first %}
+  <section class="hard-day">
+    <h2>{{ icon("moon") }}A hard day?</h2>
+    {% if kept in todo %}
+    <p>That is fine. Do lesson {{ todo.index(kept) + 1 }} only: {{ kept.title }}.
+      {%- if todo | length > 1 %} The other lessons wait for tomorrow.{% endif %}</p>
+    {% else %}
+    <p>That is fine. One exercise is already with {{ parent_name }}. The lessons in the list wait for tomorrow.</p>
+    {% endif %}
+    <form method="post" action="/kid/one-today" class="one-today">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit">Only one today</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if coming %}
+  <section class="coming">
+    <h2>Coming next: {{ coming.title }}</h2>
+    <p>{{ coming.can_do }}</p>
+    {% if coming.example %}
+    <pre class="code">{{ coming.example }}</pre>
+    {% endif %}
+    <p class="note">Nothing to do yet.</p>
+  </section>
+  {% endif %}
+</aside>
+</div>
 {% endblock %}
