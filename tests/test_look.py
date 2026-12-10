@@ -284,5 +284,52 @@ class TodayGridTest(WebTestCase):
         self.assertLess(page.index("Only one today"), page.index("<h2>First</h2>"))
         self.assertLess(page.index("<h2>Second</h2>"), page.index("Coming next:"))
 
+
+class BookFrameTest(WebTestCase):
+    """The kid's pages are an exercise book: a cover strip with a name label and index tabs."""
+
+    TABS = (("/kid", "Today"), ("/kid/path", "My path"), ("/kid/words", "Words I know"))
+
+    def header(self, page: str) -> str:
+        return page[page.index("<header"):page.index("</header>")]
+
+    def test_the_kid_sees_the_cover_label_and_three_tabs(self):
+        kid = self.login("kid")
+        header = self.header(kid.get("/kid").text)
+        self.assertIn("Exercise book", header)
+        self.assertIn("Python at home", header)
+        tabs = re.findall(r'<a class="tab" href="([^"]+)"[^>]*>([^<]+)</a>', header)
+        self.assertEqual(tabs, list(self.TABS))
+
+    def test_the_open_tab_is_marked_current(self):
+        kid = self.login("kid")
+        for href, word in self.TABS:
+            with self.subTest(page=href):
+                header = self.header(kid.get(href).text)
+                current = re.findall(r'href="([^"]+)" aria-current="page">([^<]+)<', header)
+                self.assertEqual(current, [(href, word)])
+
+    def test_the_badge_and_log_out_stay_in_the_strip(self):
+        kid = self.login("kid")
+        header = self.header(kid.get("/kid").text)
+        self.assertIn('id="badge"', header)
+        self.assertIn('action="/logout"', header)
+        self.assertIn(">Log out</button>", header)
+
+    def test_the_parent_and_the_login_page_have_no_book_frame(self):
+        home = self.login("dad").get("/parent").text
+        self.assertIn('class="home" href="/parent" aria-current="page">Home</a>', home)
+        for page in (home, self.client().get("/login").text):
+            self.assertNotIn("Python at home", page)
+
+    def test_on_an_exercise_today_looks_open_but_is_not_the_current_page(self):
+        kid = self.login("kid")
+        ex = service.create_exercise(self.conn, "P", "Read it.", skill_id="elif", kind="predict",
+                                     code="print(1)", answer="1")
+        header = self.header(kid.get(f"/kid/exercise/{ex}").text)
+        self.assertIn('<a class="tab open" href="/kid">Today</a>', header)
+        self.assertNotIn("aria-current", header)
+        self.assertNotIn("open", self.header(kid.get("/kid/path").text))
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,14 +10,28 @@
 </head>
 {%- macro current_page(href) %}{% if request.url.path == href %} aria-current="page"{% endif %}{% endmacro -%}
 <body class="{{ role or 'guest' }}">
+  {% if role == "kid" %}
+  {# The kid's pages are an exercise book: a dark cover strip, a name label, index tabs. #}
+  <header class="top book-cover">
+    <p class="book-label"><span class="book-kind">Exercise book</span> <span class="book-name">Python at home</span></p>
+    <nav aria-label="Main" class="tabs">
+      {# An exercise opens from Today: the Today tab looks open there, but it is not that page. #}
+      <a class="tab{% if request.url.path.startswith('/kid/exercise/') %} open{% endif %}" href="/kid"{{ current_page("/kid") }}>Today</a>
+      <a class="tab" href="/kid/path"{{ current_page("/kid/path") }}>My path</a>
+      <a class="tab" href="/kid/words"{{ current_page("/kid/words") }}>Words I know</a>
+    </nav>
+    <div class="cover-tools">
+      <a id="badge" class="badge" href="/kid" aria-live="polite"></a>
+      <form method="post" action="/logout" class="logout">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit" class="quiet">Log out</button>
+      </form>
+    </div>
+  </header>
+  {% else %}
   <header class="top">
     <nav aria-label="Main">
-    {% if role == "kid" %}
-      <a class="home" href="/kid"{{ current_page("/kid") }}>Today</a>
-      <a href="/kid/path"{{ current_page("/kid/path") }}>My path</a>
-      <a href="/kid/words"{{ current_page("/kid/words") }}>Words I know</a>
-      <a id="badge" class="badge" href="/kid" aria-live="polite"></a>
-    {% elif role == "parent" %}
+    {% if role == "parent" %}
       <a class="home" href="/parent"{{ current_page("/parent") }}>Home</a>
       <a href="/parent/plan"{{ current_page("/parent/plan") }}>Plan</a>
       <a href="/parent/history"{{ current_page("/parent/history") }}>History</a>
@@ -33,6 +47,7 @@
       </form>
     {% endif %}
   </header>
+  {% endif %}
   <main class="{% block page_class %}{% endblock %}">
     <h1>{% block heading %}{% endblock %}</h1>
     {# The notice sits under the title, so the title never moves. #}

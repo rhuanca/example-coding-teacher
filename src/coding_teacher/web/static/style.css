@@ -9,6 +9,7 @@
   --accent: #2f6f8f;
   --accent-text: #ffffff;
   --soft: #e8f1f5;
+  --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -36,7 +37,7 @@ main { max-width: 46rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; }
 
 .badge:empty { display: none; }
 .badge:not(:empty) {
-  background: var(--soft); color: var(--accent);
+  background: var(--card); color: var(--text); text-decoration: none;
   border-radius: 1rem; padding: 0.15rem 0.8rem; font-weight: 600;
 }
 
@@ -80,7 +81,7 @@ input, textarea, select {
 }
 input[type="file"] { padding: 0.4rem 0; border: none; }
 textarea#code, pre.code, textarea[name="code"], textarea.code {
-  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 1.05rem;
+  font-family: var(--mono); font-size: 1.05rem;
 }
 
 button, .button {
@@ -107,6 +108,68 @@ form.draft { border-bottom: 1px solid var(--line); padding-bottom: 1.2rem; margi
 form.draft button + button { margin-left: 0.6rem; }
 .actions form { margin-bottom: 0.5rem; }
 
+/* Kid: the exercise book. A dark cover strip with a name label and index tabs, a desk-coloured
+   background, paper sheets. Only under body.kid: the parent's pages and the login stay as they are. */
+body.kid {
+  --bg: #ebe6da;        /* the desk */
+  --card: #fffdf7;      /* paper */
+  --text: #1f2933;
+  --muted: #4a5560;
+  --line: #d6cfbf;
+  --accent: #1d5b7a;    /* darker than the parent's blue: 4.5:1 or more on the desk too */
+  --cover: #2d4657;
+  --cover-line: #c9d3db;
+  --cover-text: #fff;
+  --paper-shadow: 0 1px 3px rgba(31, 41, 51, 0.18);
+  --page: 46rem;        /* the page width, written once: the main column and the strip's content */
+  line-height: 1.5;
+}
+body.kid:has(main.wide) { --page: 82rem; }
+body.kid main { max-width: var(--page); padding-top: 2rem; }
+body.kid h1 { font-size: 2.25rem; line-height: 1.2; margin: 0 0 1rem; }
+body.kid h2 { font-size: 1.5rem; }
+body.kid h3 { font-size: 1.3rem; }
+body.kid code, body.kid pre, body.kid .CodeMirror { font-family: var(--mono); }
+body.kid pre.code, body.kid pre.console, body.kid .CodeMirror { font-size: 1.15rem; }
+body.kid .card { border-radius: 0.25rem; box-shadow: var(--paper-shadow); }
+body.kid .sheet .card { box-shadow: none; } /* parts of one sheet, not sheets of their own */
+
+/* The strip spans the window; its content lines up with the page below. */
+body.kid .book-cover {
+  max-width: none; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "label tools" "label tabs";
+  align-items: center; column-gap: 1.5rem; row-gap: 0.5rem;
+  background: var(--cover); color: var(--cover-text);
+  padding: 0.75rem max(1.25rem, (100% - var(--page)) / 2 + 1.25rem) 0;
+}
+body.kid .book-label {
+  grid-area: label; margin: 0 0 0.75rem; display: flex; flex-direction: column;
+  background: var(--card); color: var(--text); border: 2px solid var(--cover-line); border-radius: 6px; padding: 0.4rem 1.25rem;
+}
+body.kid .book-kind { font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); line-height: 1.3; }
+body.kid .book-name { font-size: 1.35rem; font-weight: 700; line-height: 1.3; }
+body.kid .book-cover .tabs { grid-area: tabs; justify-self: end; align-self: end; display: flex; gap: 0.5rem; }
+body.kid .book-cover .tab {
+  display: flex; align-items: center; justify-content: center; text-align: center; min-height: 2.75rem;
+  padding: 0.75rem 1.6rem; border-radius: 10px 10px 0 0;
+  background: #3e5a6d; color: var(--cover-text); text-decoration: none; white-space: normal;
+}
+/* The open tab has the desk colour, so it joins the page below. An exercise opens from Today,
+   so on an exercise page Today looks open too (class "open", but no aria-current: it is not that page). */
+body.kid .book-cover .tab[aria-current="page"], body.kid .book-cover .tab.open {
+  background: var(--bg); color: var(--text); font-weight: 700; text-decoration: none;
+}
+body.kid .cover-tools { grid-area: tools; justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem 1rem; }
+body.kid .book-cover .logout button { background: transparent; color: var(--cover-text); border-color: var(--cover-line); }
+body.kid .book-cover a:focus-visible, body.kid .book-cover button:focus-visible { outline-color: var(--cover-text); }
+@media (max-width: 40rem) {
+  body.kid .book-cover { grid-template-areas: "label tools" "tabs tabs"; padding-top: 0.5rem; column-gap: 0.75rem; }
+  body.kid .book-label { margin: 0; padding: 0.3rem 0.75rem; }
+  body.kid .book-kind { font-size: 0.75rem; }
+  body.kid .book-name { font-size: 1.1rem; }
+  body.kid .book-cover .tabs { justify-self: stretch; gap: 0.35rem; }
+  body.kid .book-cover .tab { flex: 1 1 auto; padding: 0.5rem 0.6rem; font-size: 1.05rem; }
+}
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* Parent: plan, history, progress */
@@ -131,7 +194,7 @@ ol.step-boxes li.now { border-color: var(--accent); background: #eef6f8; font-we
 table.compare td code { white-space: pre; font-size: 1.05rem; }
 table.compare tr.first-difference td { background: #eef6f8; }
 table.compare .diff { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-select { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+select { font-family: var(--mono); }
 .coming { border-left: 4px solid var(--accent); }
 
 /* Pictures (visuals.py): one accent colour plus text labels, no animation */
@@ -195,15 +258,14 @@ pre.console { background: #fbfaf7; border: 1px solid var(--line); border-radius:
 .console-input input { flex: 1 1 12rem; }
 
 /* Kid: the exercise page as a worksheet, his answer beside it on a wide screen. */
-main.wide, body:has(main.wide) .top { max-width: 82rem; }
 .worksheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 @media (min-width: 64rem) { .worksheet { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .sheet {
   position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 0.25rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); padding: 1.25rem 1.25rem 1.5rem 2.75rem;
+  box-shadow: var(--paper-shadow); padding: 1.25rem 1.25rem 1.5rem 2.75rem;
 }
 .sheet::before { /* the margin line of a school sheet, in soft blue */
-  content: ""; position: absolute; top: 0; bottom: 0; left: 1.75rem; border-left: 2px solid #bcd5e0;
+  content: ""; position: absolute; top: 0; bottom: 0; left: 1.75rem; border-left: 2px solid #a9bfd1;
 }
 .sheet-head {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem;
@@ -247,7 +309,7 @@ li.var-box { display: inline-flex; flex-direction: column; min-width: 5rem; max-
 .var-name {
   align-self: flex-start; background: var(--soft); color: var(--accent); font-weight: 600; font-size: 0.95rem;
   border: 1px solid var(--field); border-bottom: 0; border-radius: 0.4rem 0.4rem 0 0; padding: 0 0.6rem;
-  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  font-family: var(--mono);
 }
 .var-value {
   border: 2px solid var(--field); border-radius: 0 0.4rem 0.4rem 0.4rem; padding: 0.35rem 0.8rem;
@@ -265,7 +327,7 @@ li.var-box { display: inline-flex; flex-direction: column; min-width: 5rem; max-
 .screen .console-input { padding: 0 0.75rem 0.75rem; }
 .screen textarea {
   display: block; border: 0; border-radius: 0; background: transparent;
-  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 1.05rem;
+  font-family: var(--mono); font-size: 1.05rem;
 }
 /* The frame clips an outline inside it, so the whole screen shows the focus. */
 .screen:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
