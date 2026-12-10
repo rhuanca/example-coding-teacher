@@ -345,24 +345,23 @@ class TodayTimetableTest(WebTestCase):
         self.assertIn("Coming next: print and input", side)
         self.assertLess(page.index("</table>"), page.index('<aside class="today-side">'))
 
-    def test_the_hard_day_box_names_the_lesson_that_stays(self):
-        # Only one today keeps the oldest open exercise: here that is lesson 2.
-        kept = service.create_exercise(self.conn, "New one", "Add.")
+    def test_a_hard_day_keeps_lesson_1(self):
+        # Lesson 1 is Dad's message, though the new one is older.
+        service.create_exercise(self.conn, "New one", "Add.")
         message = service.create_exercise(self.conn, "With message", "Add.")
         self.set_status(message, "feedback_sent")
-        self.assertIn("Do lesson 2 only: New one. The other lessons wait for tomorrow.",
-                      self.today())
+        self.assertIn("Do lesson 1 only: With message.", self.today())
         self.post(self.kid, "/kid/one-today", "/kid")
-        self.assertEqual([self.titles(r) for r in self.rows(self.today())], [["New one"]])
-        self.assertEqual(service.get_exercise(self.conn, kept).status, "assigned")
+        self.assertEqual([self.titles(r) for r in self.rows(self.today())], [["With message"]])
 
-    def test_the_hard_day_box_when_the_one_that_stays_is_with_dad(self):
+    def test_work_with_dad_is_not_the_lesson_that_stays(self):
         sent = service.create_exercise(self.conn, "Sent one", "Add.")
-        service.create_exercise(self.conn, "Open one", "Add.")
+        service.create_exercise(self.conn, "First", "Add.")
+        service.create_exercise(self.conn, "Second", "Add.")
         self.set_status(sent, "awaiting_parent")
-        page = self.today()
-        self.assertIn("One exercise is already with Dad. The lessons in the list wait", page)
-        self.assertNotIn("Do lesson", page)
+        self.assertIn("Do lesson 1 only: First.", self.today())
+        self.post(self.kid, "/kid/one-today", "/kid")
+        self.assertEqual([self.titles(r) for r in self.rows(self.today())], [["First"]])
 
 
 class BookFrameTest(WebTestCase):

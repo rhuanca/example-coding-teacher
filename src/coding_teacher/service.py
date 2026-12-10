@@ -886,11 +886,16 @@ def postpone(conn: sqlite3.Connection, exercise_id: int) -> None:
                      (tomorrow.isoformat(), exercise_id))
 
 
+def to_do_first(exercises: list[Exercise]) -> list[Exercise]:
+    """The lessons he can work on now, in Today's order: Dad's messages first, then new ones."""
+    return ([e for e in exercises if e.status is Status.FEEDBACK_SENT]
+            + [e for e in exercises if e.status is Status.ASSIGNED])
+
+
 def keep_one_today(conn: sqlite3.Connection) -> list[Exercise]:
-    """A hard day: keep only the first open exercise for today; move the others where
-    it is his turn to tomorrow. Returns the moved ones."""
-    open_now = [e for e in kid_today(conn) if e.status is not Status.DONE]
-    moved = [e for e in open_now[1:] if e.status in (Status.ASSIGNED, Status.FEEDBACK_SENT)]
+    """A hard day: keep only lesson 1 of Today; move the other lessons to tomorrow.
+    Returns the moved ones."""
+    moved = to_do_first(kid_today(conn))[1:]
     for e in moved:
         postpone(conn, e.id)
     return moved

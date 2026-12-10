@@ -131,6 +131,12 @@ class NotTodayTest(KidAnswerTestCase):
         self.assertEqual([e.id for e in service.kid_today(self.conn)], [first])
         self.assertEqual(service.keep_one_today(self.conn), [])
 
+    def test_keep_one_today_keeps_a_message_from_dad_first(self):
+        new, message = self.predict(), self.predict()
+        self.conn.execute("UPDATE exercises SET status = 'feedback_sent' WHERE id = ?", (message,))
+        self.conn.commit()
+        self.assertEqual([e.id for e in service.keep_one_today(self.conn)], [new])
+
 
 if __name__ == "__main__":
     unittest.main()

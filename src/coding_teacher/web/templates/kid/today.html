@@ -10,9 +10,7 @@
   <span class="kind">{{ kind_icon(e.kind) }}{{ kind_labels[e.kind] }}</span>
 {% endmacro %}
 {% block content %}
-{# To do: messages from Dad first, then new ones. Handed in: what waits for Dad, then what is finished. #}
-{% set todo = (exercises | selectattr("status", "equalto", Status.FEEDBACK_SENT) | list)
-            + (exercises | selectattr("status", "equalto", Status.ASSIGNED) | list) %}
+{# todo: Dad's messages first, then new ones (service.to_do_first). Handed in: what waits for Dad, then what is finished. #}
 {% set finished = exercises | selectattr("status", "equalto", Status.DONE) | list %}
 {% set waiting = exercises | reject("in", todo) | reject("in", finished) | list %}
 {% set count_words = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"] %}
@@ -109,18 +107,10 @@
 </section>
 
 <aside class="today-side">
-  {% if open_count > 1 %}
-  {# "Only one today" keeps the oldest open exercise (service.keep_one_today), which may not be
-     lesson 1: the sentence names the one it keeps. #}
-  {% set kept = exercises | rejectattr("status", "equalto", Status.DONE) | first %}
+  {% if todo | length > 1 %}
   <section class="hard-day">
     <h2>{{ icon("moon") }}A hard day?</h2>
-    {% if kept in todo %}
-    <p>That is fine. Do lesson {{ todo.index(kept) + 1 }} only: {{ kept.title }}.
-      {%- if todo | length > 1 %} The other lessons wait for tomorrow.{% endif %}</p>
-    {% else %}
-    <p>That is fine. One exercise is already with {{ parent_name }}. The lessons in the list wait for tomorrow.</p>
-    {% endif %}
+    <p>That is fine. Do lesson 1 only: {{ todo[0].title }}. The other lessons wait for tomorrow.</p>
     <form method="post" action="/kid/one-today" class="one-today">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <button type="submit">Only one today</button>
