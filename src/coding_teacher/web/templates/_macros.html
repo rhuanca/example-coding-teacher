@@ -18,8 +18,16 @@
 </aside>
 {%- endmacro %}
 
-{% macro numbered(code, marked=()) -%}
-<pre class="code">{% for line in code.splitlines() %}<span class="{% if loop.index in marked %}hl{% endif %}"><span class="ln">{{ "%3d"|format(loop.index) }}</span> {{ line }}{% if loop.index in marked %}   <span class="look">&larr; look here</span>{% endif %}</span>
+{# Code with line numbers. Marked lines say so in words ("look here"); with `say_line` the
+   line's code is ringed and its number is written beside it too. #}
+{% macro numbered(code, marked=(), say_line=false) -%}
+<pre class="code">{% for line in code.splitlines() -%}
+{%- set n = loop.index -%}
+{%- set text = line.lstrip() -%}
+<span class="{% if n in marked %}hl{% endif %}"><span class="ln">{{ "%3d"|format(n) }}</span>
+{%- if say_line and n in marked and text %} {{ line[:line|length - text|length] }}<span class="ring">{{ text }}</span> <span class="look">&larr; line {{ n }}, look here</span>
+{%- else %} {{ line }}{% if n in marked %}   <span class="look">&larr; look here</span>{% endif %}
+{%- endif %}</span>
 {% endfor %}</pre>
 {%- endmacro %}
 

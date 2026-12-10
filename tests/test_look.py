@@ -350,6 +350,59 @@ class CodeWorksheetTest(WebTestCase):
         self.assertEqual(page.count('class="button primary"') + page.count('class="primary"'), 1)
 
 
+class DadsMessageTest(WebTestCase):
+    """A message from the parent (here called Mum): a strip with which send it answers, the note,
+    his code as he sent it with the marked lines, what to do next; the worksheet and desk below."""
+
+    config_overrides = {"parent_name": "Mum"}
+    CODE = "total = 0\nprint(total)\nprint('end')"
+
+    def setUp(self):
+        super().setUp()
+        self.kid = self.login("kid")
+        self.ex = service.create_exercise(self.conn, "The sum", "Fix the sum.", skill_id="elif",
+                                          kind="fix", code="total = 1")
+
+    def answer(self, praise="", changes=("Rename it.", "Print it."), aid=None):
+        """He sends his code and Mum answers (the first change with `aid` as its picture)."""
+        service.kid_submit(self.conn, self.ex, self.CODE, None)
+        asyncio.run(service.run_review(self.conn, FakeReviewer(aid=aid), self.ex, "m", 50, LADDER))
+        service.send_feedback(self.conn, self.ex, list(changes), praise, pictures=[True, False])
+        return self.kid.get(f"/kid/exercise/{self.ex}").text
+
+    def test_the_strip_then_the_note_and_his_code_then_what_to_do_next(self):
+        self.assertNotIn("msg-strip", self.kid.get(f"/kid/exercise/{self.ex}").text)
+        page = self.answer()
+        landmarks = ['<div class="msg-strip">', '<section class="msg-note"', 'id="sent-code"',
+                     'id="next-steps"', '<div class="code-book">']
+        self.assertEqual([page.index(s) for s in landmarks], sorted(page.index(s) for s in landmarks))
+        self.assertIn("Message from Mum · on your send 1 of 3", part(page, landmarks[0], landmarks[1]))
+        self.assertEqual(page.count("<h1"), 1, "the title is in the strip, not again on the sheet")
+        self.assertNotIn("<h3>The program</h3>", page, "his code as he sent it shows the program")
+        self.assertEqual(page.count('class="primary"') + page.count('class="button primary"'), 1,
+                         "one filled button: Send")
+
+    def test_the_note_is_signed_with_the_parents_name(self):
+        note = part(self.answer(), '<section class="msg-note"', "</section>")
+        self.assertTrue(note.rstrip().endswith('<p class="msg-sign">Mum</p>'))
+        self.assertNotIn("Dad", note)
+
+    def test_the_lines_mum_marked_are_ringed_and_named_in_his_code(self):
+        code = part(self.answer(aid={"kind": "highlight", "lines": [2]}), 'id="sent-code"', "</section>")
+        lines = re.findall(r'<span class="(hl|)">(.*?)</span>\n', code)
+        self.assertEqual([marked for marked, _ in lines], ["", "hl", ""])
+        self.assertIn('<span class="ring">print(total)</span> <span class="look">&larr; line 2, look here',
+                      lines[1][1])
+
+    def test_what_to_do_next_counts_the_sends_left_and_leads_to_his_editor(self):
+        page = self.answer()
+        self.assertIn("<li>Send again. You have 2 sends left.</li>", page)
+        self.assertIn('<a class="button" href="#your-code">Change my code</a>', page)
+        self.assertIn('id="your-code"', part(page, '<div class="code-desk">', "</form>"),
+                      "a plain link to the editor on this page: works without JavaScript")
+        self.assertIn("<li>Send again. This is your last send: it is final.</li>", self.answer())
+
+
 class TodayTimetableTest(WebTestCase):
     """Today is a timetable on one sheet: the lessons to do in a table, what is handed in under
     it, a hard day and what comes next in a side column."""

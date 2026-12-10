@@ -17,14 +17,23 @@
 {{ self.notice() }}
 {% endblock %}
 
-{% macro changes_list(f) -%}
-  {% if f.praise %}<p class="praise">{{ f.praise }}</p>{% endif %}
+{# Dad's message: the praise, then each change with its picture. In his note (`in_note`) the
+   parts have headings, and marked lines are said in words only: the code beside the note
+   rings them. #}
+{% macro changes_list(f, in_note=false) -%}
+  {% if f.praise %}
+  {% if in_note %}<h2 class="msg-label">What you did well</h2>{% endif %}
+  <p class="praise">{{ f.praise }}</p>
+  {% endif %}
+  {% if in_note and f.changes %}
+  <h2 class="msg-label">{% if f.changes|length == 1 %}One thing to change{% else %}Things to change{% endif %}</h2>
+  {% endif %}
   {% for change in f.changes %}
     <div class="change">
       <p class="change-number">Change {{ loop.index }} of {{ f.changes|length }}</p>
       <p>{{ change }}</p>
       {% set picture = f.visuals[loop.index0] if f.visuals|length > loop.index0 else none %}
-      {% if picture %}{{ aid(picture, codes.get(f.round, "")) }}{% endif %}
+      {% if picture %}{{ aid(picture, "" if in_note else codes.get(f.round, "")) }}{% endif %}
     </div>
   {% endfor %}
 {%- endmacro %}
@@ -43,14 +52,49 @@
 {# Fix the bug, Change it, Make it. Two columns on a wide screen: the worksheet (what to do)
    and his desk (his code, the screen, the send button). On a narrow screen the desk comes
    under the sheet. #}
+{% set message = latest if editing and exercise.status == Status.FEEDBACK_SENT else none %}
+{% if message %}
+{# Dad's message: a strip with what and which send, his note on lined paper beside the code as
+   it was sent (the lines he marked ringed), then what to do next. The worksheet and the desk
+   follow below. #}
+<div class="msg-strip">
+  <div class="msg-what"><p class="ws-label">{{ kind_labels[exercise.kind] }} ·</p> <h1>{{ exercise.title }}</h1></div>
+  <p class="msg-from">{{ icon("envelope") }}Message from {{ parent_name }} · on your send {{ exercise.round }} of {{ MAX_ROUNDS + 1 }}</p>
+</div>
+<div class="msg-book">
+  <section class="msg-note" aria-label="{{ parent_name }}'s note">
+    {{ changes_list(message, in_note=true) }}
+    <p class="msg-sign">{{ parent_name }}</p>
+  </section>
+  <section class="panel msg-code" aria-labelledby="sent-code">
+    <h2 class="panel-head" id="sent-code">Your code, as you sent it</h2>
+    {{ numbered(last_code, marked, say_line=true) }}
+  </section>
+</div>
+<section class="card msg-next" aria-labelledby="next-steps">
+  <div>
+    <h2 id="next-steps">What to do next</h2>
+    <ol class="msg-steps">
+      <li>Open your code.</li>
+      <li>Make the change{% if message.changes|length > 1 %}s{% endif %}.</li>
+      <li>Run it and look at what it shows.</li>
+      <li>Send again. {% if final %}This is your last send: it is final.{% else %}You have {{ sends_left }} sends left.{% endif %}</li>
+    </ol>
+  </div>
+  {# Outlined: "Send to Dad" under his code is the one filled button. #}
+  <a class="button" href="#your-code">Change my code</a>
+</section>
+{% endif %}
 <div class="code-book">
 <article class="ws-sheet code-sheet">
+  {% if not message %}
   <div class="ws-head">
     <div class="ws-cell">
       <p class="ws-label">Worksheet · {{ kind_labels[exercise.kind] }}</p>
       <h1>{{ exercise.title }}</h1>
     </div>
   </div>
+  {% endif %}
 
   <section class="code-part" aria-labelledby="the-task">
     <h2 id="the-task">The task</h2>
@@ -63,7 +107,8 @@
       {%- else %}<p class="task-line">{{ line }}</p>{% endif %}
     {%- endfor %}
     {% endif %}
-    {% if exercise.code %}
+    {# With a message, "Your code, as you sent it" shows the program. #}
+    {% if exercise.code and not message %}
     {% if editing and exercise.status == Status.ASSIGNED and not project %}
     {# The same program is in his editor: one copy to change, not two to compare. #}
     <p>The program is in the box "Your code". Change it there.</p>
@@ -105,13 +150,6 @@
   {% endcall %}
   {% endif %}
 
-  {% if exercise.status == Status.FEEDBACK_SENT and latest %}
-  <section class="card message">
-    <h2>Message from {{ parent_name }}</h2>
-    {{ changes_list(latest) }}
-  </section>
-  {% endif %}
-
   {% if exercise.status == Status.DONE and (earlier or latest) %}
   <details class="card">
     <summary>{{ parent_name }}'s messages (you already did these)</summary>
@@ -134,7 +172,7 @@
     <p>You have not sent yet.</p>
     {% else %}
     <p>You sent {{ exercise.round }} {% if exercise.round == 1 %}time{% else %}times{% endif %}.
-      {% if exercise.status == Status.FEEDBACK_SENT %}{% if final %}The next time is the final one.{% else %}You can send {{ MAX_ROUNDS + 1 - exercise.round }} more times.{% endif %}{% endif %}</p>
+      {% if exercise.status == Status.FEEDBACK_SENT %}{% if final %}The next time is the final one.{% else %}You can send {{ sends_left }} more times.{% endif %}{% endif %}</p>
     {% endif %}
   {% endcall %}
   {% endif %}
@@ -184,13 +222,6 @@
 {% endif %}
 
 {% if editing %}
-{% if exercise.status == Status.FEEDBACK_SENT %}
-<section class="card">
-  <h2>The code you sent</h2>
-  <p class="small">The line numbers help you find the lines in the message.</p>
-  {{ numbered(last_code) }}
-</section>
-{% endif %}
 <form method="post" action="/kid/exercise/{{ exercise.id }}/submit" enctype="multipart/form-data" class="code-form">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   {# The Run button (in the console below, shown only with JavaScript) sits in this head. #}
@@ -217,10 +248,10 @@
     {% if exercise.status == Status.FEEDBACK_SENT %}
       {% if final %}
       <h2>Send your final code</h2>
-      <p>Make the changes above. Then send your code. After this, the exercise is finished. {{ parent_name }} will not send more changes.</p>
+      <p>Make the changes from {{ parent_name }}'s note. Then send your code. After this, the exercise is finished. {{ parent_name }} will not send more changes.</p>
       {% else %}
       <h2>Send your new code</h2>
-      <p>Make the changes above. Then send your code again.</p>
+      <p>Make the changes from {{ parent_name }}'s note. Then send your code again.</p>
       {% endif %}
     {% else %}
       <p>{{ {"fix": "Send when you think it is fixed.", "modify": "Send when you think your change works.",

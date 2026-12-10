@@ -377,7 +377,9 @@ def create_app(
             earlier=feedback[:-1],
             last_code=submissions[-1].code if submissions else "",
             codes={s.round: s.code for s in submissions},  # for marked lines in pictures
+            marked=visuals.marked_lines(feedback[-1].visuals) if feedback else [],
             final=is_final_submission(exercise.status, exercise.round),
+            sends_left=MAX_ROUNDS + 1 - exercise.round,  # `round` counts what he sent
             problem=problem,
             code=code,
             words=kid_words(exercise.skill_id),

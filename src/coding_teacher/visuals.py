@@ -83,6 +83,11 @@ def clean_trace(trace) -> dict | None:
     return {"columns": columns, "rows": rows} if rows else None
 
 
+def marked_lines(pictures: list) -> list[int]:
+    """The lines of his code that a message marks (its "highlight" pictures), in order."""
+    return sorted({n for p in pictures if p and p.get("kind") == "highlight" for n in p["lines"]})
+
+
 def _list(value) -> list:
     return value if isinstance(value, list) else []
 

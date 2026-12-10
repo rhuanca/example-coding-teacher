@@ -69,9 +69,7 @@ caption h2 { display: inline; margin-right: 0.75rem; }
 .task-line { margin: 0; padding-left: 1.6em; text-indent: -1.6em; }
 .task-code { margin: 0.2rem 0; padding: 0.2rem 0.6rem; background: var(--soft); }
 
-.message .change { border-left: 4px solid var(--accent); padding-left: 1rem; margin: 0 0 1rem; }
 .change-number { font-weight: 600; margin: 0; color: var(--accent); }
-.message .praise { margin: 0 0 1rem; }
 
 label { display: block; margin: 1rem 0 0.35rem; font-weight: 600; }
 input, textarea, select {
@@ -533,5 +531,60 @@ body.kid .code-sheet .card { box-shadow: none; margin: 1.75rem 0 0; }
 .send-text { flex: 1 1 16rem; color: var(--muted); }
 .send-text h2 { font-size: 1.3rem; color: var(--text); margin: 0 0 0.25rem; }
 .send-text p { margin: 0; }
-.done-note { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem 1.5rem; }
+.done-note, .msg-strip, .msg-next { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem 1.5rem; }
 .done-note p { margin: 0; }
+
+/* Kid: a message from Dad (kid/exercise.html, sent back to him). A strip with what and which
+   send; Dad's note on lined paper with a margin line, in green ink; his code as he sent it with
+   the marked lines ringed and named; then what to do next. One column on a narrow screen. */
+body.kid { --ink: #2e6b3f; }  /* green ink: 6:1 or more on paper */
+.msg-strip {
+  row-gap: 0.25rem; margin: 0 0 1.5rem; padding: 0.6rem 1.1rem; background: var(--card); border: 2px solid var(--text); border-radius: 0.25rem;
+}
+.msg-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; min-width: 0; }
+body.kid .msg-what h1 { font-size: 1.5rem; margin: 0; overflow-wrap: anywhere; }
+.msg-from { display: flex; align-items: center; gap: 0.5rem; margin: 0; color: var(--ink); font-weight: 700; }
+.msg-from .icon { flex: none; }
+.msg-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: start; }
+@media (min-width: 64rem) { .msg-book { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } }
+/* Lined paper: a rule every 3rem and a blue margin line; the text keeps to the rules. */
+.msg-note {
+  --margin: 4.75rem;
+  position: relative; min-width: 0; padding: 1.5rem 2.5rem 1.5rem calc(var(--margin) + 1.75rem);
+  line-height: 3rem; color: var(--ink); border-radius: 0.25rem; box-shadow: var(--paper-shadow);
+  background-color: var(--card);
+  background-image:
+    linear-gradient(to right, transparent var(--margin), #a9bfd1 var(--margin), #a9bfd1 calc(var(--margin) + 2px), transparent calc(var(--margin) + 2px)),
+    repeating-linear-gradient(to bottom, transparent 0 calc(3rem - 1px), #d3dee8 calc(3rem - 1px) 3rem);
+  background-position: 0 0, 0 1.5rem;
+}
+.msg-note .msg-label {
+  margin: 0; font-size: 1rem; line-height: 3rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+}
+.msg-note .praise, .msg-note .change { margin: 0 0 3rem; font-size: 1.45rem; }
+.msg-note .change p { margin: 0; }
+.msg-note .change-number { font-size: 1rem; color: var(--ink); }
+.msg-note .aid-label { margin: 0; font-weight: 700; font-size: 1.2rem; }
+.msg-note .aid pre.code, .msg-note .aid table { line-height: 1.6; color: var(--text); }
+.msg-note .msg-sign { margin: 0; font-size: 1.45rem; text-align: right; }
+/* Lines are not wrapped (a wrapped line would look like a new line without a number): a long
+   line scrolls inside the panel, as in his editor. */
+.msg-code pre.code { margin: 0; padding: 0.75rem 1rem; border-radius: 0; background: var(--card); line-height: 2.2; white-space: pre; overflow-x: auto; }
+.msg-code pre.code .hl { display: inline; background: none; }
+.msg-code pre.code .hl .ln { color: var(--ink); font-weight: 700; }
+/* A marked line: its code ringed in green ink, "line N" beside it in words. */
+.msg-code .ring { padding: 0.1rem 0.45rem; border: 2px solid var(--ink); border-radius: 1rem; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.msg-code pre.code .look { margin-left: 0.5rem; color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 700; }
+/* What to do next: a card, the steps in a row that wraps, then the outlined button. */
+.msg-next { margin: 2rem 0; padding: 1.5rem 2rem; }
+.msg-next > div { flex: 1 1 30rem; }
+.msg-next h2 { margin: 0 0 0.5rem; }
+.msg-steps { display: flex; flex-wrap: wrap; gap: 0.5rem 2.5rem; margin: 0; padding-left: 1.5rem; }
+.msg-steps li { flex: 1 1 11rem; padding-left: 0.25rem; }
+.msg-steps li::marker { font-weight: 700; }
+.msg-next .button { margin: 0 0 0 auto; padding: 0.9rem 2rem; font-weight: 700; white-space: nowrap; }
+@media (max-width: 48rem) {
+  .msg-note { --margin: 1.5rem; padding: 1.5rem 1rem 1.5rem calc(var(--margin) + 1rem); }
+  .msg-next { padding: 1.25rem 1rem; }
+}

@@ -16,6 +16,13 @@ class HighlightTest(unittest.TestCase):
     def test_no_line_left_is_no_picture(self):
         self.assertIsNone(clean_aid({"kind": "highlight", "lines": [9]}, "logic", 3))
 
+    def test_the_lines_a_message_marks(self):
+        pictures = [{"kind": "highlight", "lines": [3, 5]}, None,
+                    {"kind": "before_after", "before": "a", "after": "b"},
+                    {"kind": "highlight", "lines": [1, 3]}]
+        self.assertEqual(visuals.marked_lines(pictures), [1, 3, 5])
+        self.assertEqual(visuals.marked_lines([]), [])
+
 
 class BeforeAfterTest(unittest.TestCase):
     def test_naming_and_formatting_only(self):
