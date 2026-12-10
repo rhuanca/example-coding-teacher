@@ -233,6 +233,77 @@ class MarkKnownCliTest(unittest.TestCase):
         self.assertIn("init-db", err)
 
 
+class ResetCliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "t.db")
+        self.folder = os.path.join(self.tmp.name, "backups")
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--db", self.path, *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def fill(self):
+        """Two users, a setting, and some progress."""
+        self.run_cli("init-db")
+        with contextlib.closing(db.connect(self.path)) as conn:
+            db.add_user(conn, "dad", "parent", "dummy-hash")
+            db.add_user(conn, "kid", "kid", "dummy-hash")
+            with conn:
+                conn.execute("INSERT INTO settings (key, value) VALUES ('words', 'off')")
+                conn.execute("INSERT INTO exercises (id, title, body_md, source) "
+                             "VALUES (1, 'Hello', 'Say hello.', 'pasted')")
+                conn.execute("INSERT INTO submissions (exercise_id, round, code) "
+                             "VALUES (1, 1, 'print(1)')")
+                conn.execute("INSERT INTO skill_marks (skill_id, mark) VALUES ('elif', 'known')")
+                conn.execute("INSERT INTO project_marks (level_id) VALUES ('L1')")
+
+    def rows(self, path=None):
+        with contextlib.closing(db.connect(path or self.path)) as conn:
+            return {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                    for t in db.PROGRESS_TABLES + db.KEPT_TABLES}
+
+    def test_needs_an_existing_database(self):
+        code, _, err = self.run_cli("reset", "--backup-dir", self.folder, "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("init-db", err)
+
+    def test_without_yes_it_only_shows_what_would_go(self):
+        self.fill()
+        before = self.rows()
+        code, out, _ = self.run_cli("reset", "--backup-dir", self.folder)
+        self.assertEqual(code, 1)
+        self.assertIn("exercises 1", out)
+        self.assertEqual(self.rows(), before)
+        self.assertFalse(os.path.exists(self.folder))
+
+    def test_deletes_the_progress_keeps_users_and_settings_after_a_copy(self):
+        self.fill()
+        before = self.rows()
+        code, out, _ = self.run_cli("reset", "--backup-dir", self.folder, "--yes")
+        self.assertEqual(code, 0)
+        after = self.rows()
+        self.assertEqual({t: after[t] for t in db.PROGRESS_TABLES},
+                         dict.fromkeys(db.PROGRESS_TABLES, 0))
+        self.assertEqual(after["users"], 2)
+        self.assertEqual(after["settings"], 1)
+        copy = out.split("Backup: ")[1].splitlines()[0]
+        self.assertIn("teacher-before-reset-", copy)
+        self.assertEqual(self.rows(copy), before)
+
+    def test_every_table_is_either_progress_or_kept(self):
+        """A new table must be sorted into one list, or a reset would skip it."""
+        self.run_cli("init-db")
+        with contextlib.closing(db.connect(self.path)) as conn:
+            tables = {r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite_%'")}
+        self.assertEqual(tables, set(db.PROGRESS_TABLES) | set(db.KEPT_TABLES))
+
+
 class ServeCliTest(unittest.TestCase):
     """`teacher serve` wires the app; uvicorn itself is not started."""
 

@@ -75,13 +75,40 @@ def backup(conn: sqlite3.Connection, folder: Path, keep: int) -> Path:
     online backup copies a consistent snapshot."""
     if keep < 1:
         raise ValueError("keep must be at least 1")
-    folder.mkdir(parents=True, exist_ok=True)
     day = datetime.now().astimezone().date().isoformat()
-    target = folder / f"teacher-{day}.db"
+    target = copy_to(conn, folder / f"teacher-{day}.db")
+    for old in sorted(folder.glob("teacher-????-??-??.db"))[:-keep]:  # date order
+        old.unlink()
+    return target
+
+
+def copy_to(conn: sqlite3.Connection, target: Path) -> Path:
+    """Copy the database to `target` (its folder is made if needed)."""
+    target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".db.partial")
     with contextlib.closing(sqlite3.connect(partial)) as copy:
         conn.backup(copy)
     os.replace(partial, target)  # a half-written copy never has the final name
-    for old in sorted(folder.glob("teacher-????-??-??.db"))[:-keep]:  # date order
-        old.unlink()
     return target
+
+
+# What the kid did and what was said about it: `teacher reset` empties these.
+# Children before parents, for the foreign keys.
+PROGRESS_TABLES = ["llm_calls", "feedback", "reviews", "submissions",
+                   "exercise_drafts", "exercises", "skill_marks", "project_marks"]
+# Who can log in and the parent's settings: a reset keeps these.
+KEPT_TABLES = ["users", "settings"]
+
+
+def progress_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Rows per progress table."""
+    return {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            for t in PROGRESS_TABLES}
+
+
+def reset_progress(conn: sqlite3.Connection) -> dict[str, int]:
+    """Delete all progress in one transaction; keep users and settings.
+    Returns the rows deleted per table."""
+    with conn:
+        return {t: conn.execute(f"DELETE FROM {t}").rowcount
+                for t in PROGRESS_TABLES}

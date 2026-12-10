@@ -96,6 +96,23 @@ rm -f teacher.db-wal teacher.db-shm
 systemctl --user start rr-coding-teacher
 ```
 
+## Start his progress again
+
+`teacher reset` deletes every exercise, send, review, message from you and
+mark on his path. The users and your settings stay. It copies the database
+to `teacher-before-reset-<date-time>.db` first; the nightly pruning never
+removes that copy.
+
+```bash
+cd ~/src/example-coding-teacher
+systemctl --user stop rr-coding-teacher
+uv run teacher reset --backup-dir ~/backups/coding-teacher          # shows what would go
+uv run teacher reset --backup-dir ~/backups/coding-teacher --yes    # deletes
+systemctl --user start rr-coding-teacher
+```
+
+To undo it, restore the `teacher-before-reset-…` copy as above.
+
 ## Uninstall
 
 ```bash

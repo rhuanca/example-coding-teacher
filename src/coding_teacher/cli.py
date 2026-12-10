@@ -1,5 +1,5 @@
 """Command line: `teacher init-db`, `add-user`, `set-password`, `serve`,
-`backup`, `check-curriculum`, `mark-known` and `telegram-chat-id`.
+`backup`, `reset`, `check-curriculum`, `mark-known` and `telegram-chat-id`.
 
 There is no signup page; users exist only if they are added here.
 """
@@ -11,6 +11,7 @@ import getpass
 import os
 import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from coding_teacher import db
@@ -43,6 +44,10 @@ def main(argv: list[str] | None = None) -> int:
     mark = sub.add_parser("mark-known", help="mark levels or skills he already knows")
     mark.add_argument("ids", nargs="+", help="level ids (L1) or skill ids (elif)")
     mark.add_argument("--undo", action="store_true", help="remove the mark instead")
+    reset = sub.add_parser("reset", help="delete all exercises and progress; keep users and settings")
+    reset.add_argument("--backup-dir", required=True, type=Path,
+                       help="folder for a copy of the database, made first")
+    reset.add_argument("--yes", action="store_true", help="really delete (without it: only show)")
     args = parser.parse_args(argv)
 
     if args.command == "check-curriculum":
@@ -54,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "telegram-chat-id":
         return _telegram_chat_id()
 
-    if (args.command in ("add-user", "set-password", "backup", "mark-known")
+    if (args.command in ("add-user", "set-password", "backup", "mark-known", "reset")
             and not os.path.exists(args.db)):
         print(f"No database at {args.db}. Run `teacher init-db` first.", file=sys.stderr)
         return 1
@@ -95,6 +100,8 @@ def _run(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
         return 0
     if args.command == "mark-known":
         return _mark_known(conn, args.ids, args.undo)
+    if args.command == "reset":
+        return _reset(conn, args.backup_dir, args.yes)
 
     if args.command == "set-password":
         if db.get_user(conn, args.username) is None:
@@ -153,6 +160,26 @@ def _mark_known(conn: sqlite3.Connection, ids: list[str], undo: bool) -> int:
     service.mark_skills(conn, ladder, skill_ids, None if undo else "known")
     titles = ", ".join(ladder.skill(i).title for i in skill_ids)
     print(f"{'No longer marked' if undo else 'Marked known'}: {titles}.")
+    return 0
+
+
+def _reset(conn: sqlite3.Connection, backup_dir: Path, yes: bool) -> int:
+    """Start the kid's progress again. Users and settings stay.
+
+    Without `yes` it only shows what would go. With it, a copy of the
+    database is made first, under its own name (the nightly backups'
+    pruning never removes it). Stop the app first: it keeps some state in
+    memory."""
+    counts = ", ".join(f"{t} {n}" for t, n in db.progress_counts(conn).items())
+    if not yes:
+        print(f"Would delete: {counts}.\nUsers and settings stay. "
+              "Stop the app, then run again with --yes.")
+        return 1
+    stamp = datetime.now().astimezone().strftime("%Y-%m-%d-%H%M%S")
+    copy = db.copy_to(conn, backup_dir / f"teacher-before-reset-{stamp}.db")
+    print(f"Backup: {copy}")
+    db.reset_progress(conn)
+    print(f"Deleted: {counts}.\nUsers and settings kept. Start the app again.")
     return 0
 
 
